@@ -9,6 +9,7 @@ RUN mvn -q -DskipTests clean package
 FROM eclipse-temurin:17-jre
 WORKDIR /app
 COPY --from=backend-build /app/target/MiCampus.jar ./MiCampus.jar
+COPY frontend/public ./frontend/public
 ENV MICAMPUS_AUTO_OPEN_BROWSER=false
 ENV SERVER_PORT=8090
 EXPOSE 8090
