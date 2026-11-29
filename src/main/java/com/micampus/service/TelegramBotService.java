@@ -26,6 +26,7 @@ import java.util.Map;
 public class TelegramBotService {
 
     private final CampusStore store;
+    private final AuthService authService;
     private final CalendarAndCoachService calendarAndCoachService;
     private final AiAssistantService aiAssistantService;
     private final AiAgentOrchestrator aiAgentOrchestrator;
@@ -35,29 +36,66 @@ public class TelegramBotService {
             .connectTimeout(Duration.ofSeconds(10))
             .build();
 
-    private long lastUpdateId = 0;
+    private final Map<String, Long> lastUpdateIdByOwner = new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<String, List<String>> chatHistory = new java.util.concurrent.ConcurrentHashMap<>();
 
     public TelegramBotService(
             CampusStore store,
+            AuthService authService,
             CalendarAndCoachService calendarAndCoachService,
             AiAssistantService aiAssistantService,
             AiAgentOrchestrator aiAgentOrchestrator,
             QuizService quizService) {
         this.store = store;
+        this.authService = authService;
         this.calendarAndCoachService = calendarAndCoachService;
         this.aiAssistantService = aiAssistantService;
         this.aiAgentOrchestrator = aiAgentOrchestrator;
         this.quizService = quizService;
     }
 
+    private CampusConfig resolveBotConfig(com.micampus.model.CampusDatabase db, String ownerId) {
+        if (ownerId != null && !ownerId.isBlank() && !"global".equals(ownerId)) {
+            return db.getUserConfigs().getOrDefault(ownerId, new CampusConfig());
+        }
+        return db.getConfig();
+    }
+
     @Scheduled(fixedDelay = 3_000)
     public void pollUpdates() {
-        CampusConfig cfg = store.read(db -> db.getConfig());
-        if (cfg == null || !cfg.isTelegramEnabled() || cfg.getTelegramBotToken() == null || cfg.getTelegramBotToken().isBlank()) {
-            return;
+        Map<String, CampusConfig> activeBots = store.read(db -> {
+            Map<String, CampusConfig> bots = new java.util.LinkedHashMap<>();
+            java.util.Set<String> seenTokens = new java.util.HashSet<>();
+            for (Map.Entry<String, CampusConfig> entry : db.getUserConfigs().entrySet()) {
+                CampusConfig cfg = entry.getValue();
+                if (cfg != null && cfg.isTelegramEnabled()
+                        && cfg.getTelegramBotToken() != null && !cfg.getTelegramBotToken().isBlank()) {
+                    String tok = cfg.getTelegramBotToken().trim();
+                    if (seenTokens.add(tok)) {
+                        bots.put(entry.getKey(), cfg);
+                    }
+                }
+            }
+            CampusConfig global = db.getConfig();
+            if (global != null && global.isTelegramEnabled()
+                    && global.getTelegramBotToken() != null && !global.getTelegramBotToken().isBlank()) {
+                String tok = global.getTelegramBotToken().trim();
+                if (seenTokens.add(tok)) {
+                    bots.put("global", global);
+                }
+            }
+            return bots;
+        });
+
+        for (Map.Entry<String, CampusConfig> entry : activeBots.entrySet()) {
+            pollSingleBot(entry.getKey(), entry.getValue());
         }
+    }
+
+    private void pollSingleBot(String ownerKey, CampusConfig cfg) {
         String token = cfg.getTelegramBotToken().trim();
+        long lastUpdateId = lastUpdateIdByOwner.getOrDefault(ownerKey, 0L);
+        String effectiveOwner = "global".equals(ownerKey) ? null : ownerKey;
         try {
             String url = "https://api.telegram.org/bot" + token + "/getUpdates?timeout=1&offset=" + (lastUpdateId + 1);
             HttpRequest req = HttpRequest.newBuilder().uri(URI.create(url)).timeout(Duration.ofSeconds(10)).GET().build();
@@ -69,7 +107,10 @@ public class TelegramBotService {
 
             for (JsonNode update : root.path("result")) {
                 long updateId = update.path("update_id").asLong(0);
-                if (updateId > lastUpdateId) lastUpdateId = updateId;
+                if (updateId > lastUpdateId) {
+                    lastUpdateId = updateId;
+                    lastUpdateIdByOwner.put(ownerKey, updateId);
+                }
 
                 JsonNode msg = update.path("message");
                 if (msg.isMissingNode()) continue;
@@ -84,7 +125,8 @@ public class TelegramBotService {
                     continue;
                 }
                 if (allowedChat.isBlank()) {
-                    store.write(db -> db.getConfig().setTelegramChatId(chatId));
+                    store.write(db -> resolveBotConfig(db, ownerKey).setTelegramChatId(chatId));
+                    cfg.setTelegramChatId(chatId);
                 }
 
                 sendTypingAction(token, chatId);
@@ -92,7 +134,7 @@ public class TelegramBotService {
                     handleQuizCommand(token, chatId, text.trim());
                     continue;
                 }
-                String reply = handleIncomingMessage(text, chatId);
+                String reply = handleIncomingMessage(effectiveOwner, cfg, text, chatId);
                 sendMessage(token, chatId, reply);
             }
         } catch (Exception ignored) {
@@ -101,7 +143,7 @@ public class TelegramBotService {
     }
 
     @SuppressWarnings("unchecked")
-    private String handleIncomingMessage(String text, String chatId) {
+    private String handleIncomingMessage(String ownerId, CampusConfig cfg, String text, String chatId) {
         String lower = text.toLowerCase();
         if (lower.startsWith("/start") || lower.startsWith("/ayuda") || lower.startsWith("/help")) {
             return """
@@ -125,13 +167,14 @@ public class TelegramBotService {
                     """.formatted(chatId);
         }
 
+        String historyKey = (ownerId != null ? ownerId : "global") + ":" + chatId;
         if (lower.startsWith("/limpiar")) {
-            chatHistory.remove(chatId);
+            chatHistory.remove(historyKey);
             return "🧹 Memoria del chat reiniciada.";
         }
 
         if (lower.startsWith("/hecha ")) {
-            if (!store.read(db -> db.getConfig().isTelegramAllowActions())) {
+            if (!cfg.isTelegramAllowActions()) {
                 return "🔒 La creación/edición desde Telegram está desactivada en Ajustes.";
             }
             String needle = text.substring(7).trim().toLowerCase();
@@ -139,6 +182,7 @@ public class TelegramBotService {
             final String[] completedTitle = {null};
             store.write(db -> {
                 for (com.micampus.model.TaskItem t : db.getTasks()) {
+                    if (!authService.matchesOwner(t.getOwnerId(), ownerId)) continue;
                     if (!"done".equalsIgnoreCase(t.getStatus()) && t.getTitle() != null && t.getTitle().toLowerCase().contains(needle)) {
                         t.setStatus("done");
                         completedTitle[0] = t.getTitle();
@@ -152,7 +196,7 @@ public class TelegramBotService {
         }
 
         if (lower.startsWith("/nueva ")) {
-            if (!store.read(db -> db.getConfig().isTelegramAllowActions())) {
+            if (!cfg.isTelegramAllowActions()) {
                 return "🔒 La creación/edición desde Telegram está desactivada en Ajustes.";
             }
             String raw = text.substring(7).trim();
@@ -165,27 +209,35 @@ public class TelegramBotService {
             String dueDate = parts.length >= 3 ? parts[2].trim() : "";
             final String[] targetSubName = {"General"};
             store.write(db -> {
-                String subId = db.getSubjects().stream()
+                List<Subject> userSubs = db.getSubjects().stream()
+                        .filter(s -> authService.matchesOwner(s.getOwnerId(), ownerId))
+                        .toList();
+                String subId = userSubs.stream()
                         .filter(s -> s.getTitle() != null && s.getTitle().toLowerCase().contains(subQuery))
                         .map(s -> {
                             targetSubName[0] = s.getTitle();
                             return s.getId();
                         })
                         .findFirst()
-                        .orElse(db.getSubjects().isEmpty() ? "general" : db.getSubjects().get(0).getId());
+                        .orElse(userSubs.isEmpty() ? "general" : userSubs.get(0).getId());
                 com.micampus.model.TaskItem task = new com.micampus.model.TaskItem();
                 task.setId(java.util.UUID.randomUUID().toString().substring(0, 8));
                 task.setSubjectId(subId);
                 task.setTitle(title);
                 task.setDueDate(dueDate);
                 task.setStatus("pending");
+                if (ownerId != null && !ownerId.isBlank()) {
+                    task.setOwnerId(ownerId);
+                }
                 db.getTasks().add(task);
             });
             return "📌 Entrega añadida en *" + targetSubName[0] + "*: " + title + (dueDate.isBlank() ? "" : " (" + dueDate + ")");
         }
 
         if (lower.startsWith("/asignaturas")) {
-            List<Subject> subs = store.read(db -> db.getSubjects());
+            List<Subject> subs = store.read(db -> db.getSubjects().stream()
+                    .filter(s -> authService.matchesOwner(s.getOwnerId(), ownerId))
+                    .toList());
             if (subs.isEmpty()) return "No tienes asignaturas creadas todavía.";
             StringBuilder sb = new StringBuilder("📚 *Tus asignaturas:*\n");
             for (Subject s : subs) {
@@ -304,7 +356,7 @@ public class TelegramBotService {
 
         // Mensaje libre: responder con la IA configurada + contexto del campus + memoria reciente
         try {
-            List<String> history = chatHistory.computeIfAbsent(chatId, k -> new java.util.ArrayList<>());
+            List<String> history = chatHistory.computeIfAbsent(historyKey, k -> new java.util.ArrayList<>());
             List<String> snapshot;
             synchronized (history) {
                 snapshot = new java.util.ArrayList<>(history);
@@ -324,7 +376,11 @@ public class TelegramBotService {
     }
 
     public void sendToConfiguredChat(String text) {
-        CampusConfig cfg = store.read(db -> db.getConfig());
+        sendToConfiguredChat(null, text);
+    }
+
+    public void sendToConfiguredChat(String ownerId, String text) {
+        CampusConfig cfg = store.read(db -> resolveBotConfig(db, ownerId));
         if (cfg == null || !cfg.isTelegramEnabled() || !cfg.isTelegramRemindersEnabled()) return;
         if (cfg.getTelegramBotToken() == null || cfg.getTelegramBotToken().isBlank()) return;
         if (cfg.getTelegramChatId() == null || cfg.getTelegramChatId().isBlank()) return;
@@ -335,7 +391,11 @@ public class TelegramBotService {
     }
 
     public void sendTestMessage() throws IOException, InterruptedException {
-        CampusConfig cfg = store.read(db -> db.getConfig());
+        sendTestMessage(null);
+    }
+
+    public void sendTestMessage(String ownerId) throws IOException, InterruptedException {
+        CampusConfig cfg = store.read(db -> resolveBotConfig(db, ownerId));
         if (cfg == null || cfg.getTelegramBotToken() == null || cfg.getTelegramBotToken().isBlank()) {
             throw new IllegalStateException("Introduce primero el Token de @BotFather.");
         }

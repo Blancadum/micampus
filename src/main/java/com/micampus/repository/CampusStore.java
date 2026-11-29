@@ -251,6 +251,12 @@ public class CampusStore {
                         value_json TEXT
                     )
                     """);
+            st.execute("""
+                    CREATE TABLE IF NOT EXISTS user_configs (
+                        owner_id TEXT PRIMARY KEY,
+                        config_json TEXT NOT NULL
+                    )
+                    """);
             for (String alter : List.of(
                     "ALTER TABLE tasks ADD COLUMN open_date TEXT",
                     "ALTER TABLE tasks ADD COLUMN grade_date TEXT",
@@ -467,6 +473,16 @@ public class CampusStore {
                     }
                 }
             }
+
+            try (ResultSet rs = st.executeQuery("SELECT owner_id, config_json FROM user_configs")) {
+                while (rs.next()) {
+                    String ownerId = rs.getString("owner_id");
+                    CampusConfig userCfg = readJson(rs.getString("config_json"), new TypeReference<CampusConfig>() {}, null);
+                    if (ownerId != null && !ownerId.isBlank() && userCfg != null) {
+                        db.getUserConfigs().put(ownerId, userCfg);
+                    }
+                }
+            }
         } catch (SQLException e) {
             throw new RuntimeException("Error al cargar datos desde SQLite", e);
         }
@@ -484,6 +500,7 @@ public class CampusStore {
                 st.execute("DELETE FROM tasks");
                 st.execute("DELETE FROM uploads");
                 st.execute("DELETE FROM progress_entries");
+                st.execute("DELETE FROM user_configs");
             }
 
             CampusConfig cfg = database.getConfig() != null ? database.getConfig() : new CampusConfig();
@@ -642,6 +659,19 @@ public class CampusStore {
                     VALUES (?, ?)
                     """)) {
                 for (Map.Entry<String, Object> entry : database.getProgress().entrySet()) {
+                    ps.setString(1, entry.getKey());
+                    ps.setString(2, writeJson(entry.getValue()));
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+            }
+
+            try (PreparedStatement ps = conn.prepareStatement("""
+                    INSERT INTO user_configs (owner_id, config_json)
+                    VALUES (?, ?)
+                    """)) {
+                for (Map.Entry<String, CampusConfig> entry : database.getUserConfigs().entrySet()) {
+                    if (entry.getKey() == null || entry.getKey().isBlank() || entry.getValue() == null) continue;
                     ps.setString(1, entry.getKey());
                     ps.setString(2, writeJson(entry.getValue()));
                     ps.addBatch();

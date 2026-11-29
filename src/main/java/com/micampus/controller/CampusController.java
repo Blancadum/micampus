@@ -60,8 +60,15 @@ public class CampusController {
     }
 
     private CampusConfig resolveUserConfig(CampusDatabase db, String ownerId) {
-        if (ownerId != null && !ownerId.isBlank() && db.getUserConfigs().containsKey(ownerId)) {
-            return db.getUserConfigs().get(ownerId);
+        if (ownerId != null && !ownerId.isBlank()) {
+            return db.getUserConfigs().getOrDefault(ownerId, new CampusConfig());
+        }
+        return db.getConfig();
+    }
+
+    private CampusConfig resolveOrCreateUserConfig(CampusDatabase db, String ownerId) {
+        if (ownerId != null && !ownerId.isBlank()) {
+            return db.getUserConfigs().computeIfAbsent(ownerId, k -> new CampusConfig());
         }
         return db.getConfig();
     }
@@ -112,7 +119,7 @@ public class CampusController {
     public CampusConfig updateConfig(@RequestBody CampusConfig incoming, HttpServletRequest request) {
         String ownerId = authService.resolveRequestOwnerId(request);
         store.write(db -> {
-            CampusConfig cfg = resolveUserConfig(db, ownerId);
+            CampusConfig cfg = resolveOrCreateUserConfig(db, ownerId);
             if (incoming.getUserName() != null) cfg.setUserName(incoming.getUserName());
             if (incoming.getCampusTitle() != null) cfg.setCampusTitle(incoming.getCampusTitle());
             if (incoming.getSubtitle() != null) cfg.setSubtitle(incoming.getSubtitle());

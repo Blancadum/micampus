@@ -268,9 +268,10 @@ public class ScriptsController {
     }
 
     @PostMapping("/telegram-test")
-    public Map<String, Object> testTelegram() {
+    public Map<String, Object> testTelegram(jakarta.servlet.http.HttpServletRequest request) {
         try {
-            telegramBotService.sendTestMessage();
+            String ownerId = authService.resolveRequestOwnerId(request);
+            telegramBotService.sendTestMessage(ownerId);
             return Map.of("status", "ok", "message", "Mensaje de prueba enviado a tu Telegram.");
         } catch (Exception ex) {
             return Map.of("status", "error", "message", ex.getMessage() != null ? ex.getMessage() : "Error al enviar mensaje a Telegram");
