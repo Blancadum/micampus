@@ -58,6 +58,15 @@ public class AuthController {
             boolean rememberMe = parseRememberMe(body);
 
             UserAccount created = authService.register(username, password, displayName, email);
+            if (!created.isEmailVerified()) {
+                return ResponseEntity.ok(Map.of(
+                        "status", "verify_required",
+                        "requiresVerification", true,
+                        "username", created.getUsername(),
+                        "email", created.getEmail(),
+                        "message", "Te hemos enviado un código de 6 dígitos a tu correo para confirmar tu cuenta."
+                ));
+            }
             setSessionCookie(response, authService.createSessionToken(created), rememberMe);
 
             return ResponseEntity.ok(Map.of(
@@ -67,6 +76,31 @@ public class AuthController {
                             "username", created.getUsername(),
                             "displayName", created.getDisplayName(),
                             "role", created.getRole()
+                    )
+            ));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    @PostMapping("/verify-email")
+    public ResponseEntity<?> verifyEmail(
+            @RequestBody Map<String, Object> body,
+            HttpServletResponse response
+    ) {
+        try {
+            String username = str(body, "username");
+            String code = str(body, "code");
+            boolean rememberMe = parseRememberMe(body);
+            UserAccount verified = authService.verifyEmail(username, code);
+            setSessionCookie(response, authService.createSessionToken(verified), rememberMe);
+            return ResponseEntity.ok(Map.of(
+                    "status", "ok",
+                    "user", Map.of(
+                            "id", verified.getId(),
+                            "username", verified.getUsername(),
+                            "displayName", verified.getDisplayName(),
+                            "role", verified.getRole()
                     )
             ));
         } catch (IllegalArgumentException e) {
@@ -88,6 +122,13 @@ public class AuthController {
             userOpt = authService.authenticate(username, password);
         } catch (AuthService.TooManyAttemptsException e) {
             return ResponseEntity.status(429).body(Map.of("error", e.getMessage()));
+        } catch (AuthService.EmailNotVerifiedException e) {
+            return ResponseEntity.status(403).body(Map.of(
+                    "error", e.getMessage(),
+                    "requiresVerification", true,
+                    "username", e.getUsername(),
+                    "email", e.getEmail()
+            ));
         }
         if (userOpt.isEmpty()) {
             return ResponseEntity.status(401).body(Map.of("error", "Usuario o contraseña incorrectos."));

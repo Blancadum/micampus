@@ -49,7 +49,32 @@ public class SmtpMailService {
         this.smtpFrom = smtpFrom != null ? smtpFrom.trim() : "";
     }
 
+    public boolean isConfigured() {
+        return resolveSettings() != null;
+    }
+
+    public boolean sendVerificationEmail(String toEmail, String username, String code) {
+        return sendPlainEmail(
+                toEmail,
+                "MiCampus — Confirma tu cuenta",
+                "Hola @" + username + ",\n\n"
+                + "Tu código de confirmación de cuenta en MiCampus es: " + code + "\n\n"
+                + "Este código caduca en 15 minutos."
+        );
+    }
+
     public boolean sendPasswordResetEmail(String toEmail, String username, String code) {
+        return sendPlainEmail(
+                toEmail,
+                "MiCampus — Código de recuperación de contraseña",
+                "Hola @" + username + ",\n\n"
+                + "Has solicitado restablecer tu contraseña en MiCampus.\n"
+                + "Tu código de verificación es: " + code + "\n\n"
+                + "Este código caduca en 15 minutos. Si no lo solicitaste, ignora este correo."
+        );
+    }
+
+    private boolean sendPlainEmail(String toEmail, String subject, String body) {
         if (toEmail == null || toEmail.isBlank()) {
             return false;
         }
@@ -78,17 +103,11 @@ public class SmtpMailService {
             MimeMessage message = new MimeMessage(session);
             message.setFrom(new InternetAddress(settings.from()));
             message.setRecipients(Message.RecipientType.TO, InternetAddress.parse(toEmail.trim(), false));
-            message.setSubject("MiCampus — Código de recuperación de contraseña", StandardCharsets.UTF_8.name());
-            message.setText(
-                    "Hola @" + username + ",\n\n"
-                    + "Has solicitado restablecer tu contraseña en MiCampus.\n"
-                    + "Tu código de verificación es: " + code + "\n\n"
-                    + "Este código caduca en 15 minutos. Si no lo solicitaste, ignora este correo.",
-                    StandardCharsets.UTF_8.name()
-            );
+            message.setSubject(subject, StandardCharsets.UTF_8.name());
+            message.setText(body, StandardCharsets.UTF_8.name());
 
             Transport.send(message);
-            log.info("[MiCampus] Código de recuperación enviado por correo a '{}'", toEmail.trim());
+            log.info("[MiCampus] Correo '{}' enviado a '{}'", subject, toEmail.trim());
             return true;
         } catch (Exception e) {
             log.warn("[MiCampus] No se pudo enviar el correo SMTP a '{}': {}", toEmail.trim(), e.getMessage());

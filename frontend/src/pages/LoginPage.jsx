@@ -74,6 +74,21 @@ export default function LoginPage({ hasUsers = true, allowBack = false, onSucces
         return;
       }
 
+      if (mode === 'verify') {
+        const res = await fetch('/api/auth/verify-email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, code: resetCode, rememberMe })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setError(data.error || 'No se pudo verificar el código.');
+        } else if (onSuccess) {
+          await onSuccess(data.user);
+        }
+        return;
+      }
+
       if (mode === 'register' && password !== confirmPassword) {
         setError('Las contraseñas no coinciden.');
         return;
@@ -90,7 +105,12 @@ export default function LoginPage({ hasUsers = true, allowBack = false, onSucces
         body: JSON.stringify(payload)
       });
       const data = await res.json();
-      if (!res.ok) {
+      if (data.requiresVerification) {
+        setMode('verify');
+        setResetCode('');
+        setInfo(data.message || 'Te hemos enviado un código de 6 dígitos a tu correo.');
+        if (!res.ok) setError(data.error || '');
+      } else if (!res.ok) {
         setError(data.error || 'No se pudo completar la operación.');
       } else if (onSuccess) {
         await onSuccess(data.user);
@@ -192,7 +212,7 @@ export default function LoginPage({ hasUsers = true, allowBack = false, onSucces
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '0.3rem' }}>
-                  Correo (opcional)
+                  Correo electrónico
                 </label>
                 <input
                   type="email"
@@ -220,7 +240,7 @@ export default function LoginPage({ hasUsers = true, allowBack = false, onSucces
             />
           </div>
 
-          {mode !== 'forgot' ? (
+          {mode !== 'forgot' && mode !== 'verify' ? (
             <>
               <div>
                 <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '0.3rem' }}>
@@ -403,6 +423,22 @@ export default function LoginPage({ hasUsers = true, allowBack = false, onSucces
             </div>
           )}
 
+          {mode === 'verify' && (
+            <div>
+              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '0.3rem' }}>
+                Código de confirmación (6 dígitos)
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="Ej. 482910"
+                value={resetCode}
+                onChange={(e) => setResetCode(e.target.value)}
+                style={inputStyle}
+              />
+            </div>
+          )}
+
           <button
             type="submit"
             disabled={busy}
@@ -421,14 +457,16 @@ export default function LoginPage({ hasUsers = true, allowBack = false, onSucces
           >
             {busy
               ? 'Procesando...'
-              : mode === 'register'
-                ? 'Crear cuenta y entrar'
-                : mode === 'forgot'
-                  ? (resetStep === 'request' ? 'Generar código de recuperación' : 'Guardar nueva contraseña')
-                  : 'Entrar a MiCampus'}
+              : mode === 'verify'
+                ? 'Confirmar correo y entrar'
+                : mode === 'register'
+                  ? 'Crear cuenta y entrar'
+                  : mode === 'forgot'
+                    ? (resetStep === 'request' ? 'Generar código de recuperación' : 'Guardar nueva contraseña')
+                    : 'Entrar a MiCampus'}
           </button>
 
-          {mode === 'forgot' && (
+          {(mode === 'forgot' || mode === 'verify') && (
             <button
               type="button"
               onClick={() => { setMode('login'); setResetStep('request'); setError(''); setInfo(''); }}

@@ -8,6 +8,7 @@ public class UserAccount {
     private String username;
     private String displayName = "";
     private String email = "";
+    private boolean emailVerified = true;
     private String passwordHash = "";
     private String role = "student";
     private String createdAt = "";
@@ -45,6 +46,14 @@ public class UserAccount {
 
     public void setEmail(String email) {
         this.email = email;
+    }
+
+    public boolean isEmailVerified() {
+        return emailVerified;
+    }
+
+    public void setEmailVerified(boolean emailVerified) {
+        this.emailVerified = emailVerified;
     }
 
     public String getPasswordHash() {

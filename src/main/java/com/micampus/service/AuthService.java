@@ -49,7 +49,27 @@ public class AuthService {
     private final SecureRandom random = new SecureRandom();
     private final byte[] sessionSecret;
     private final Map<String, ResetEntry> resetTokens = new ConcurrentHashMap<>();
+    private final Map<String, ResetEntry> verifyTokens = new ConcurrentHashMap<>();
     private final Map<String, FailedAttemptEntry> failedLogins = new ConcurrentHashMap<>();
+
+    public static class EmailNotVerifiedException extends RuntimeException {
+        private final String username;
+        private final String email;
+
+        public EmailNotVerifiedException(String username, String email) {
+            super("Verifica tu correo electrónico primero.");
+            this.username = username;
+            this.email = email;
+        }
+
+        public String getUsername() {
+            return username;
+        }
+
+        public String getEmail() {
+            return email;
+        }
+    }
 
     public AuthService(
             CampusStore store,
@@ -111,12 +131,19 @@ public class AuthService {
             throw new IllegalArgumentException("Ese nombre de usuario ya está registrado.");
         }
 
+        boolean smtpOn = smtpMailService != null && smtpMailService.isConfigured();
+        String cleanEmail = email != null ? email.trim() : "";
+        if (smtpOn && !cleanEmail.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
+            throw new IllegalArgumentException("Introduce un correo electrónico válido para confirmar tu cuenta.");
+        }
+
         boolean isFirstUser = store.read(db -> db.getUsers().isEmpty());
         UserAccount account = new UserAccount();
         account.setId(UUID.randomUUID().toString().substring(0, 8));
         account.setUsername(username);
         account.setDisplayName((displayName != null && !displayName.isBlank()) ? displayName.trim() : username);
-        account.setEmail(email != null ? email.trim() : "");
+        account.setEmail(cleanEmail);
+        account.setEmailVerified(!smtpOn);
         account.setPasswordHash(hashPassword(password));
         account.setRole(isFirstUser ? "admin" : "student");
         account.setCreatedAt(LocalDateTime.now().withNano(0).toString());
@@ -149,7 +176,40 @@ public class AuthService {
                 db.getUserConfigs().put(account.getId(), fresh);
             }
         });
+        if (!account.isEmailVerified() && smtpMailService != null) {
+            String code = String.format("%06d", random.nextInt(1_000_000));
+            verifyTokens.put(username, new ResetEntry(code, Instant.now().getEpochSecond() + RESET_TTL_SECONDS));
+            smtpMailService.sendVerificationEmail(account.getEmail(), username, code);
+        }
         return account;
+    }
+
+    public UserAccount verifyEmail(String usernameRaw, String code) {
+        String username = normalizeUsername(usernameRaw);
+        if (username.isEmpty() || code == null || code.isBlank()) {
+            throw new IllegalArgumentException("Indica tu usuario y el código de confirmación.");
+        }
+        ResetEntry entry = verifyTokens.get(username);
+        if (entry == null || Instant.now().getEpochSecond() > entry.expiresAtEpoch()) {
+            verifyTokens.remove(username);
+            throw new IllegalArgumentException("El código ha caducado o no existe.");
+        }
+        if (!MessageDigest.isEqual(entry.code().getBytes(StandardCharsets.UTF_8), code.trim().getBytes(StandardCharsets.UTF_8))) {
+            throw new IllegalArgumentException("El código de confirmación es incorrecto.");
+        }
+        verifyTokens.remove(username);
+        final UserAccount[] verified = {null};
+        store.write(db -> db.getUsers().stream()
+                .filter(u -> username.equalsIgnoreCase(u.getUsername()))
+                .findFirst()
+                .ifPresent(u -> {
+                    u.setEmailVerified(true);
+                    verified[0] = u;
+                }));
+        if (verified[0] == null) {
+            throw new IllegalArgumentException("Usuario no encontrado.");
+        }
+        return verified[0];
     }
 
     public Optional<UserAccount> authenticate(String usernameRaw, String password) {
@@ -188,7 +248,13 @@ public class AuthService {
                 .findFirst());
         if (registered.isPresent()) {
             UserAccount user = registered.get();
-            return verifyPassword(password, user.getPasswordHash()) ? Optional.of(user) : Optional.empty();
+            if (verifyPassword(password, user.getPasswordHash())) {
+                if (!user.isEmailVerified() && smtpMailService != null && smtpMailService.isConfigured()) {
+                    throw new EmailNotVerifiedException(user.getUsername(), user.getEmail());
+                }
+                return Optional.of(user);
+            }
+            return Optional.empty();
         }
 
         // Respaldo: credenciales únicas configuradas en Ajustes -> Usuario
