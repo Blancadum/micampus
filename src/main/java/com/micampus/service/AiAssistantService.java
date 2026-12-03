@@ -32,6 +32,9 @@ public class AiAssistantService {
     private String iocTrackerUrl = "";
     @Value("${micampus.bridge.secret:}")
     private String bridgeSecret = "";
+    private final Map<String, CachedIocSnapshot> iocSnapshotCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private record CachedIocSnapshot(long ts, String text) {}
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(15))
             .build();
@@ -645,6 +648,11 @@ public class AiAssistantService {
         try {
             String email = cfg != null && cfg.getContactEmail() != null ? cfg.getContactEmail().trim() : "";
             String username = cfg != null && cfg.getAuthUsername() != null ? cfg.getAuthUsername().trim() : "";
+            String cacheKey = email.toLowerCase() + "|" + username.toLowerCase();
+            CachedIocSnapshot cached = iocSnapshotCache.get(cacheKey);
+            if (cached != null && (System.currentTimeMillis() - cached.ts()) < 60_000L) {
+                return cached.text();
+            }
             String body = mapper.writeValueAsString(Map.of("email", email, "username", username));
             HttpRequest req = HttpRequest.newBuilder()
                     .uri(URI.create(iocTrackerUrl.trim()))
@@ -690,7 +698,9 @@ public class AiAssistantService {
                             .append(n.path("subject").asText("")).append(": ").append(n.path("message").asText("")).append("\n");
                 }
             }
-            return sb.toString();
+            String text = sb.toString();
+            iocSnapshotCache.put(cacheKey, new CachedIocSnapshot(System.currentTimeMillis(), text));
+            return text;
         } catch (Exception ignored) {
             return "";
         }

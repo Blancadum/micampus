@@ -196,7 +196,7 @@ public class TelegramBotService {
         }
 
         if (lower.startsWith("/limpiar")) {
-            chatHistory.remove(historyKey);
+            clearHistory(historyKey);
             return "🧹 Memoria del chat reiniciada.";
         }
 
@@ -384,19 +384,11 @@ public class TelegramBotService {
         }
 
         // Mensaje libre: si las acciones están activas y pide completar/crear entregas, ejecutarlas primero
-        List<String> history = chatHistory.computeIfAbsent(historyKey, k -> new java.util.ArrayList<>());
-        List<String> snapshot;
-        synchronized (history) {
-            snapshot = new java.util.ArrayList<>(history);
-        }
+        List<String> snapshot = loadHistory(historyKey);
         if (cfg.isTelegramAllowActions() && !text.startsWith("/")) {
             String actionReply = tryExecuteNaturalAction(ownerId, text, snapshot);
             if (actionReply != null && !actionReply.isBlank()) {
-                synchronized (history) {
-                    history.add("Usuario: " + text);
-                    history.add("Asistente: " + actionReply);
-                    while (history.size() > 10) history.remove(0);
-                }
+                appendHistory(historyKey, text, actionReply);
                 return actionReply;
             }
         }
@@ -404,13 +396,7 @@ public class TelegramBotService {
         // Mensaje libre: responder con la IA configurada + contexto del campus + memoria reciente
         try {
             String answer = aiAssistantService.askWithCampusContext(text, snapshot);
-            synchronized (history) {
-                history.add("Usuario: " + text);
-                history.add("Asistente: " + (answer.length() > 600 ? answer.substring(0, 600) + "..." : answer));
-                while (history.size() > 10) {
-                    history.remove(0);
-                }
-            }
+            appendHistory(historyKey, text, answer.length() > 600 ? answer.substring(0, 600) + "..." : answer);
             return answer;
         } catch (Exception e) {
             System.err.println("[Telegram] Error IA en chat libre: " + e.getMessage());
@@ -777,6 +763,44 @@ public class TelegramBotService {
             }
             return sb.toString().trim();
         });
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<String> loadHistory(String historyKey) {
+        List<String> cached = chatHistory.get(historyKey);
+        if (cached != null) {
+            synchronized (cached) {
+                return new java.util.ArrayList<>(cached);
+            }
+        }
+        List<String> loaded = store.read(db -> {
+            Object raw = db.getProgress().get("tg_chat_history:" + historyKey);
+            if (raw instanceof List<?> list) {
+                List<String> out = new java.util.ArrayList<>();
+                for (Object item : list) out.add(String.valueOf(item));
+                return out;
+            }
+            return new java.util.ArrayList<String>();
+        });
+        chatHistory.put(historyKey, loaded);
+        return new java.util.ArrayList<>(loaded);
+    }
+
+    private void appendHistory(String historyKey, String userMsg, String botReply) {
+        List<String> history = chatHistory.computeIfAbsent(historyKey, k -> loadHistory(historyKey));
+        List<String> copy;
+        synchronized (history) {
+            history.add("Usuario: " + userMsg);
+            history.add("Asistente: " + botReply);
+            while (history.size() > 10) history.remove(0);
+            copy = new java.util.ArrayList<>(history);
+        }
+        store.write(db -> db.getProgress().put("tg_chat_history:" + historyKey, copy));
+    }
+
+    private void clearHistory(String historyKey) {
+        chatHistory.remove(historyKey);
+        store.write(db -> db.getProgress().remove("tg_chat_history:" + historyKey));
     }
 
     private String shortSubjectTag(String title) {
