@@ -414,20 +414,25 @@ public class TelegramBotService {
         }
 
         // Mensaje libre: si las acciones están activas y pide completar/crear entregas, ejecutarlas primero
+        List<String> history = chatHistory.computeIfAbsent(historyKey, k -> new java.util.ArrayList<>());
+        List<String> snapshot;
+        synchronized (history) {
+            snapshot = new java.util.ArrayList<>(history);
+        }
         if (cfg.isTelegramAllowActions() && !text.startsWith("/")) {
-            String actionReply = tryExecuteNaturalAction(ownerId, text);
+            String actionReply = tryExecuteNaturalAction(ownerId, text, snapshot);
             if (actionReply != null && !actionReply.isBlank()) {
+                synchronized (history) {
+                    history.add("Usuario: " + text);
+                    history.add("Asistente: " + actionReply);
+                    while (history.size() > 10) history.remove(0);
+                }
                 return actionReply;
             }
         }
 
         // Mensaje libre: responder con la IA configurada + contexto del campus + memoria reciente
         try {
-            List<String> history = chatHistory.computeIfAbsent(historyKey, k -> new java.util.ArrayList<>());
-            List<String> snapshot;
-            synchronized (history) {
-                snapshot = new java.util.ArrayList<>(history);
-            }
             String answer = aiAssistantService.askWithCampusContext(text, snapshot);
             synchronized (history) {
                 history.add("Usuario: " + text);
@@ -447,10 +452,10 @@ public class TelegramBotService {
         }
     }
 
-    private String tryExecuteNaturalAction(String ownerId, String text) {
+    private String tryExecuteNaturalAction(String ownerId, String text, List<String> recentHistory) {
         String norm = java.text.Normalizer.normalize(text.toLowerCase(), java.text.Normalizer.Form.NFD)
                 .replaceAll("\\p{InCombiningDiacriticalMarks}+", "");
-        boolean looksLikeAction = norm.matches(".*\\b(entregu\\w*|entregad\\w*|hech[oa]s?|complet\\w*|marc\\w*|termin\\w*|acab\\w*|list[oa]s?|quit\\w*|anad\\w*|crea\\w*|apunta\\w*|nueva)\\b.*");
+        boolean looksLikeAction = norm.matches(".*\\b(entregu\\w*|entregad\\w*|hech[oa]s?|complet\\w*|marc\\w*|termin\\w*|acab\\w*|list[oa]s?|quit\\w*|anad\\w*|crea\\w*|apunta\\w*|nueva|hazlo|cambialo|te lo he pedido)\\b.*");
         if (!looksLikeAction) return null;
 
         try {
@@ -484,7 +489,7 @@ public class TelegramBotService {
                     - Solo incluye en createTasks si pide explícitamente añadir/apuntar/crear una nueva entrega.
                     - Si NO es una petición de acción (solo charla o pregunta), devuelve {"completeTaskIds":[],"createTasks":[]}.
 
-                    """ + context + "\nMENSAJE DEL ESTUDIANTE:\n" + text;
+                    """ + context + (recentHistory != null && !recentHistory.isEmpty() ? "\nHISTORIAL RECIENTE:\n" + String.join("\n", recentHistory) + "\n" : "") + "\nMENSAJE DEL ESTUDIANTE:\n" + text;
 
             String raw = aiAssistantService.transformWithConfiguredAi("raw", prompt);
             if (raw == null || raw.isBlank()) return null;
