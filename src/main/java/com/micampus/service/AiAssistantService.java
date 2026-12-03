@@ -659,16 +659,10 @@ public class AiAssistantService {
     private String callGemini(String apiKey, String preferredModel, IntensityProfile intensity, String prompt) throws IOException, InterruptedException {
         java.util.LinkedHashSet<String> candidates = new java.util.LinkedHashSet<>();
         if (!isBlank(preferredModel)) candidates.add(preferredModel.trim());
-        candidates.add("gemini-4-carbon");
-        candidates.add("gemini-4-argon");
-        candidates.add("gemini-3.5-flash");
-        candidates.add("gemini-3.5-flash-lite");
         candidates.add("gemini-3-flash-preview");
-        candidates.add("gemini-3.1-flash-lite");
-        candidates.add("gemini-2.5-flash");
-        candidates.add("gemini-2.5-flash-lite");
-        candidates.add("gemini-flash-latest");
         candidates.add("gemini-flash-lite-latest");
+        candidates.add("gemini-3.1-flash-lite");
+        candidates.add("gemini-flash-latest");
         candidates.add("gemma-4-26b-a4b-it");
         candidates.add("gemini-3.1-pro-preview");
 
@@ -684,7 +678,7 @@ public class AiAssistantService {
             try {
                 JsonNode root = sendJson("POST",
                         "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + apiKey,
-                        Map.of(), payload, 60);
+                        Map.of(), payload, 20);
                 return root.path("candidates").path(0).path("content").path("parts").path(0).path("text").asText("");
             } catch (IOException ex) {
                 lastError = ex;
