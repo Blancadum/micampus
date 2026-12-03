@@ -593,8 +593,9 @@ public class AiAssistantService {
                 fullPrompt.append(turn).append("\n");
             }
         }
+        fullPrompt.append("\nESTILO DE RESPUESTA: Directa, cercana y breve (máx. 6-8 líneas o viñetas cortas; sin preámbulos ni 'vamos a razonar paso a paso').\n");
         fullPrompt.append("\nMENSAJE ACTUAL DEL USUARIO:\n").append(question);
-        return transformWithConfiguredAi("chat", fullPrompt.toString());
+        return transformWithConfiguredAi("raw", fullPrompt.toString());
     }
 
     private String resolveSoulMarkdown(CampusConfig cfg) {
