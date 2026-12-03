@@ -168,8 +168,8 @@ public class TelegramBotService {
 
                     Comandos disponibles:
                     /entregas — Ver entregas urgentes y próximas
-                    /notas — Ver últimas notas en Moodle IOC
-                    /boletin — Ver últimos boletines y avisos IOC
+                    /notas — Ver tus notas sincronizadas desde IOC Tracker
+                    /boletin — Info sobre tablones y avisos (en avisos_bot)
                     /soluciones — Ver fechas de publicación de soluciones de EACs
                     /asignaturas — Ver tus asignaturas
                     /plan — Generar plan de estudio con tu IA
@@ -179,7 +179,6 @@ public class TelegramBotService {
                     /agente <id> <asig> <unidad> | <pregunta> — Consultar a un agente
                     /nueva Asignatura | Título | YYYY-MM-DD — Crear entrega
                     /hecha Título — Marcar una entrega como completada
-                    /token <token_moodle> — Conectar tu token del Campus IOC
                     /limpiar — Reiniciar memoria de esta conversación
 
                     También puedes escribirme cualquier duda libremente (recuerdo el contexto del chat).
@@ -188,19 +187,15 @@ public class TelegramBotService {
 
         String historyKey = (ownerId != null ? ownerId : "global") + ":" + chatId;
         if (lower.startsWith("/token")) {
-            String newToken = text.substring(6).trim();
-            if (newToken.isBlank()) return "Uso: /token TU_TOKEN_DE_MOODLE";
-            store.write(db -> resolveBotConfig(db, ownerId).setIocMoodleToken(newToken));
-            cfg.setIocMoodleToken(newToken);
-            return "✅ Token de Moodle IOC guardado. Ya puedes usar /notas, /boletin y /entregas.";
+            return "ℹ️ La sincronización con el IOC se hace automáticamente desde **IOC Tracker** (`ioc.82.70.94.32.sslip.io`). No necesitas introducir ningún token aquí.";
         }
 
         if (lower.startsWith("/notas")) {
-            return moodleIocService.fetchGradesSummary(cfg.getIocMoodleToken());
+            return buildSyncedGradesSummary(ownerId);
         }
 
         if (lower.startsWith("/boletin") || lower.startsWith("/avisos")) {
-            return moodleIocService.fetchNewsSummary(cfg.getIocMoodleToken());
+            return "📢 Los boletines, tablones y foros en vivo los gestiona **avisos_bot** desde IOC Tracker. Pregúntame aquí por tus entregas o notas sincronizadas.";
         }
 
         if (lower.startsWith("/limpiar")) {
@@ -282,12 +277,6 @@ public class TelegramBotService {
                 }
                 sb.append("\n");
             }
-            if (cfg.getIocMoodleToken() != null && !cfg.getIocMoodleToken().isBlank()) {
-                String moodleTodos = moodleIocService.fetchTodosSummary(cfg.getIocMoodleToken());
-                if (!moodleTodos.isBlank()) {
-                    sb.append("\n").append(moodleTodos);
-                }
-            }
             return sb.toString();
         }
 
@@ -306,12 +295,6 @@ public class TelegramBotService {
                 sb.append("**").append(sub).append("** ").append(s.get("title"))
                         .append(" — ").append(icon).append(" ").append(dateStr).append("\n");
             }
-            if (cfg.getIocMoodleToken() != null && !cfg.getIocMoodleToken().isBlank()) {
-                String moodleTodos = moodleIocService.fetchTodosSummary(cfg.getIocMoodleToken());
-                if (!moodleTodos.isBlank()) {
-                    sb.append("\n").append(moodleTodos);
-                }
-            }
             return sb.toString();
         }
 
@@ -328,12 +311,6 @@ public class TelegramBotService {
                     String dateStr = shortDateTag(String.valueOf(it.getOrDefault("dueDate", "")));
                     sb.append("**").append(sub).append("** ").append(it.get("title"))
                             .append(" — 📅 ").append(dateStr).append("\n");
-                }
-            }
-            if (cfg.getIocMoodleToken() != null && !cfg.getIocMoodleToken().isBlank()) {
-                String moodleTodos = moodleIocService.fetchTodosSummary(cfg.getIocMoodleToken());
-                if (!moodleTodos.isBlank()) {
-                    sb.append("\n").append(moodleTodos);
                 }
             }
             return sb.toString();
@@ -354,12 +331,6 @@ public class TelegramBotService {
                         .append(a.get("role")).append("\n");
             }
             sb.append("\nEjemplo: `/auditar desp u2` o `/agente escritor desp u2 | Resume WildFly`");
-            if (cfg.getIocMoodleToken() != null && !cfg.getIocMoodleToken().isBlank()) {
-                String moodleTodos = moodleIocService.fetchTodosSummary(cfg.getIocMoodleToken());
-                if (!moodleTodos.isBlank()) {
-                    sb.append("\n").append(moodleTodos);
-                }
-            }
             return sb.toString();
         }
 
@@ -761,6 +732,54 @@ public class TelegramBotService {
             s = s.replace("\u0000CODE" + i + "\u0000", placeholders.get(i));
         }
         return s;
+    }
+
+    private String buildSyncedGradesSummary(String ownerId) {
+        return store.read(db -> {
+            StringBuilder sb = new StringBuilder("🏆 **Notas sincronizadas desde IOC Tracker**\n\n");
+            boolean any = false;
+            for (Subject s : db.getSubjects()) {
+                if (!authService.matchesOwner(s.getOwnerId(), ownerId)) continue;
+                String tag = shortSubjectTag(s.getTitle());
+                if ("SECR".equals(tag)) continue;
+                List<String> lines = new java.util.ArrayList<>();
+                double sumW = 0, sumWeights = 0, sumSimple = 0;
+                int count = 0;
+                for (com.micampus.model.TaskItem t : db.getTasks()) {
+                    if (!authService.matchesOwner(t.getOwnerId(), ownerId)) continue;
+                    if (!s.getId().equals(t.getSubjectId())) continue;
+                    String g = t.getGrade() != null ? t.getGrade().trim() : "";
+                    if (g.isEmpty() || "-".equals(g)) continue;
+                    lines.add("**" + tag + "** " + t.getTitle() + " — 🏆 " + g);
+                    String tLow = t.getTitle() != null ? t.getTitle().toLowerCase() : "";
+                    if (!tLow.contains("paf")) {
+                        try {
+                            double val = Double.parseDouble(g.replace(",", "."));
+                            sumSimple += val;
+                            count++;
+                            if (t.getWeight() > 0) {
+                                sumW += val * t.getWeight();
+                                sumWeights += t.getWeight();
+                            }
+                        } catch (NumberFormatException ignored) {
+                        }
+                    }
+                }
+                if (!lines.isEmpty()) {
+                    any = true;
+                    String avgStr = count > 0
+                            ? String.format(java.util.Locale.forLanguageTag("es-ES"), "%.2f", sumWeights > 0 ? (sumW / sumWeights) : (sumSimple / count))
+                            : "-";
+                    sb.append("📚 **").append(tag).append("** (provisional AC: **").append(avgStr).append("**)\n");
+                    for (String l : lines) sb.append("• ").append(l).append("\n");
+                    sb.append("\n");
+                }
+            }
+            if (!any) {
+                return "Aún no hay notas sincronizadas desde IOC Tracker en tu espacio.";
+            }
+            return sb.toString().trim();
+        });
     }
 
     private String shortSubjectTag(String title) {
