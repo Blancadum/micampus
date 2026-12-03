@@ -297,14 +297,14 @@ public class TelegramBotService {
             if (solutions.isEmpty()) {
                 return "✅ No tienes publicaciones de soluciones pendientes por subir.";
             }
-            StringBuilder sb = new StringBuilder("📘 *Publicación de Soluciones y Notas:*\n");
+            StringBuilder sb = new StringBuilder("📘 **Publicación de Soluciones y Notas**\n\n");
             for (Map<String, Object> s : solutions) {
                 long days = ((Number) s.getOrDefault("daysRemaining", 0L)).longValue();
-                String tag = days < 0 ? "✅ Ya publicada (" + s.get("gradeDate") + ")"
-                        : days == 0 ? "🔔 ¡Sale HOY (" + s.get("gradeDate") + ")!"
-                        : "🗓️ " + s.get("gradeDate") + " (en " + days + "d)";
-                sb.append("• *").append(s.get("subjectTitle")).append("*: ").append(s.get("title"))
-                        .append(" — ").append(tag).append("\n");
+                String sub = shortSubjectTag(String.valueOf(s.getOrDefault("subjectTitle", "")));
+                String dateStr = shortDateTag(String.valueOf(s.getOrDefault("gradeDate", "")));
+                String icon = days < 0 ? "✅" : days == 0 ? "🔔 HOY" : "📅";
+                sb.append("**").append(sub).append("** ").append(s.get("title"))
+                        .append(" — ").append(icon).append(" ").append(dateStr).append("\n");
             }
             if (cfg.getIocMoodleToken() != null && !cfg.getIocMoodleToken().isBlank()) {
                 String moodleTodos = moodleIocService.fetchTodosSummary(cfg.getIocMoodleToken());
@@ -317,15 +317,17 @@ public class TelegramBotService {
 
         if (lower.startsWith("/entregas") || lower.startsWith("/radar")) {
             Map<String, Object> report = calendarAndCoachService.buildCoachReport();
-            StringBuilder sb = new StringBuilder("📅 *Radar de Entregas:*\n");
+            StringBuilder sb = new StringBuilder("📅 **Radar de Entregas**\n");
             for (String key : List.of("overdue", "urgent", "upcoming")) {
                 List<Map<String, Object>> items = (List<Map<String, Object>>) report.getOrDefault(key, List.of());
                 if (items.isEmpty()) continue;
-                String label = "overdue".equals(key) ? "🚨 Atrasadas" : "urgent".equals(key) ? "🔥 Urgentes" : "🗓️ Próximas";
-                sb.append("\n*").append(label).append(":*\n");
+                String label = "overdue".equals(key) ? "🚨 Atrasadas" : "urgent".equals(key) ? "⏰ Urgentes" : "📌 Próximas";
+                sb.append("\n**").append(label).append("**\n");
                 for (Map<String, Object> it : items) {
-                    sb.append("• ").append(it.get("subjectTitle")).append(": ").append(it.get("title"))
-                            .append(" (").append(it.get("dueDate")).append(")\n");
+                    String sub = shortSubjectTag(String.valueOf(it.getOrDefault("subjectTitle", "")));
+                    String dateStr = shortDateTag(String.valueOf(it.getOrDefault("dueDate", "")));
+                    sb.append("**").append(sub).append("** ").append(it.get("title"))
+                            .append(" — 📅 ").append(dateStr).append("\n");
                 }
             }
             if (cfg.getIocMoodleToken() != null && !cfg.getIocMoodleToken().isBlank()) {
@@ -759,6 +761,30 @@ public class TelegramBotService {
             s = s.replace("\u0000CODE" + i + "\u0000", placeholders.get(i));
         }
         return s;
+    }
+
+    private String shortSubjectTag(String title) {
+        if (title == null || title.isBlank()) return "GEN";
+        String lower = title.toLowerCase();
+        if (lower.contains("despliegue")) return "DES";
+        if (lower.contains("interfaz") || lower.contains("interfaces")) return "INT";
+        if (lower.contains("entorno")) return "ENT";
+        if (lower.contains("digitaliz")) return "DIG";
+        if (lower.contains("itinerario") || lower.contains("empleab")) return "IPO";
+        if (lower.contains("formaci")) return "FORM";
+        if (lower.contains("secretar")) return "SECR";
+        String clean = title.replaceAll("[^A-Za-z0-9]", "").toUpperCase();
+        return clean.length() > 4 ? clean.substring(0, 4) : clean;
+    }
+
+    private String shortDateTag(String isoDate) {
+        if (isoDate == null || isoDate.isBlank()) return "sin fecha";
+        try {
+            java.time.LocalDate d = java.time.LocalDate.parse(isoDate.trim());
+            return d.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", new java.util.Locale("es", "ES")));
+        } catch (Exception e) {
+            return isoDate;
+        }
     }
 
     private String escapeHtml(String text) {

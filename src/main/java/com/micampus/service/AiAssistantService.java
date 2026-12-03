@@ -596,7 +596,8 @@ public class AiAssistantService {
         if (cfg.isTelegramAllowActions()) {
             fullPrompt.append("CAPACIDAD DE ACCIÓN: Tienes permiso para modificar entregas, fechas, notas y lecciones en la base de datos cuando el usuario te lo pida de forma concreta (nunca digas 'no tengo permisos de escritura').\n");
         }
-        fullPrompt.append("\nESTILO DE RESPUESTA: Directa, cercana y breve (máx. 6-8 líneas o viñetas cortas; sin preámbulos ni 'vamos a razonar paso a paso').\n");
+        fullPrompt.append("\nESTILO DE RESPUESTA: Directa, cercana, visual y breve (máx. 6-8 líneas; sin preámbulos ni 'vamos a razonar paso a paso').\n");
+        fullPrompt.append("FORMATO VISUAL OBLIGATORIO: Cuando listes entregas, fechas, notas o lecciones, usa líneas compactas con este patrón: '**SIGLA** Tarea — 📅 fecha' (ej: '**DES** EAC3 — 📅 16 dic') o '**SIGLA** Tarea — 🏆 nota' (ej: '**INT** EAC2 — 🏆 10,00'). Usa emojis (📅, ⏰, 🏆, ✅, 📚) y viñetas cortas.\n");
         fullPrompt.append("\nMENSAJE ACTUAL DEL USUARIO:\n").append(question);
         return transformWithConfiguredAi("raw", fullPrompt.toString());
     }
