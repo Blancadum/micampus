@@ -545,6 +545,35 @@ public class AiAssistantService {
                 sb.append("\n");
             });
 
+            sb.append("\nNOTAS Y MEDIA PROVISIONAL AC (sobre 10, sin contar PAF ni pendientes):\n");
+            db.getSubjects().forEach(s -> {
+                double sumWeighted = 0;
+                double sumWeights = 0;
+                double sumSimple = 0;
+                int count = 0;
+                for (com.micampus.model.TaskItem t : db.getTasks()) {
+                    if (!s.getId().equals(t.getSubjectId())) continue;
+                    String titleLow = t.getTitle() != null ? t.getTitle().toLowerCase() : "";
+                    if (titleLow.contains("paf")) continue;
+                    if (isBlank(t.getGrade())) continue;
+                    try {
+                        double g = Double.parseDouble(t.getGrade().trim().replace(",", "."));
+                        sumSimple += g;
+                        count++;
+                        if (t.getWeight() > 0) {
+                            sumWeighted += g * t.getWeight();
+                            sumWeights += t.getWeight();
+                        }
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                if (count > 0) {
+                    double avg = sumWeights > 0 ? (sumWeighted / sumWeights) : (sumSimple / count);
+                    sb.append(String.format(java.util.Locale.US, "- %s: %.2f / 10 (sobre %d nota(s) evaluada(s), sin PAF)\n",
+                            s.getTitle(), avg, count));
+                }
+            });
+
             sb.append("\nENTREGAS PENDIENTES:\n");
             db.getTasks().stream()
                     .filter(t -> !"done".equalsIgnoreCase(t.getStatus()))
