@@ -5,11 +5,13 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Base64;
 
 /**
@@ -21,9 +23,14 @@ import java.util.Base64;
 public class WebAuthFilter extends OncePerRequestFilter {
 
     private final AuthService authService;
+    private final String bridgeSecret;
 
-    public WebAuthFilter(AuthService authService) {
+    public WebAuthFilter(
+            AuthService authService,
+            @Value("${micampus.bridge.secret:}") String bridgeSecret
+    ) {
         this.authService = authService;
+        this.bridgeSecret = bridgeSecret != null ? bridgeSecret.trim() : "";
     }
 
     @Override
@@ -33,10 +40,28 @@ public class WebAuthFilter extends OncePerRequestFilter {
             FilterChain filterChain
     ) throws ServletException, IOException {
         String path = request.getRequestURI();
+        String remoteAddr = request.getRemoteAddr();
+        boolean isLoopback = "127.0.0.1".equals(remoteAddr)
+                || "::1".equals(remoteAddr)
+                || "0:0:0:0:0:0:0:1".equals(remoteAddr);
         if (!path.startsWith("/api/")
                 || "/api/health".equals(path)
-                || path.startsWith("/api/auth/")) {
+                || path.startsWith("/api/auth/")
+                || (isLoopback && "/api/ioc/orchestrator-sync".equals(path))) {
             filterChain.doFilter(request, response);
+            return;
+        }
+
+        if ("/api/internal/ioc-bridge".equals(path)) {
+            String provided = request.getHeader("X-Bridge-Secret");
+            if (!bridgeSecret.isEmpty() && provided != null
+                    && MessageDigest.isEqual(bridgeSecret.getBytes(StandardCharsets.UTF_8), provided.trim().getBytes(StandardCharsets.UTF_8))) {
+                filterChain.doFilter(request, response);
+                return;
+            }
+            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+            response.setContentType("application/json;charset=UTF-8");
+            response.getWriter().write("{\"error\":\"Invalid bridge secret\"}");
             return;
         }
 

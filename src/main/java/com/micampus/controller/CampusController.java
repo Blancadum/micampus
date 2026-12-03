@@ -598,6 +598,177 @@ public class CampusController {
         );
     }
 
+    @PostMapping("/internal/ioc-bridge")
+    public Map<String, Object> syncFromIocBridge(@RequestBody Map<String, Object> payload) {
+        String email = payload.get("email") != null ? String.valueOf(payload.get("email")).trim() : "";
+        String username = payload.get("username") != null ? String.valueOf(payload.get("username")).trim() : "";
+
+        String ownerId = store.read(db -> db.getUsers().stream()
+                .filter(u -> (!email.isBlank() && email.equalsIgnoreCase(u.getEmail()))
+                        || (!username.isBlank() && username.equalsIgnoreCase(u.getUsername())))
+                .map(com.micampus.model.UserAccount::getId)
+                .findFirst()
+                .orElse(null));
+
+        if (ownerId == null || ownerId.isBlank()) {
+            return Map.of("status", "skipped", "reason", "no_matching_user");
+        }
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, String>> grades = (List<Map<String, String>>) payload.getOrDefault("grades", List.of());
+        @SuppressWarnings("unchecked")
+        List<Map<String, String>> todos = (List<Map<String, String>>) payload.getOrDefault("todos", List.of());
+
+        int[] updatedGrades = {0};
+        int[] createdTodos = {0};
+        int[] updatedTodos = {0};
+
+        store.write(db -> {
+            List<Subject> userSubjects = db.getSubjects().stream()
+                    .filter(s -> authService.matchesOwner(s.getOwnerId(), ownerId))
+                    .toList();
+            List<TaskItem> userTasks = db.getTasks().stream()
+                    .filter(t -> authService.matchesOwner(t.getOwnerId(), ownerId))
+                    .toList();
+
+            java.util.function.BiFunction<String, String, String> resolveSubjectId = (cId, cName) -> {
+                String cleanId = cId != null ? cId.trim() : "";
+                String cleanName = cName != null ? cName.trim().toLowerCase() : "";
+                if (!cleanId.isBlank()) {
+                    for (Subject s : userSubjects) {
+                        if (cleanId.equals(s.getIocCourseId() != null ? s.getIocCourseId().trim() : "")) {
+                            return s.getId();
+                        }
+                    }
+                }
+                if (!cleanName.isBlank()) {
+                    for (Subject s : userSubjects) {
+                        String st = s.getTitle() != null ? s.getTitle().trim().toLowerCase() : "";
+                        if (!st.isBlank() && (cleanName.contains(st) || st.contains(cleanName))) {
+                            return s.getId();
+                        }
+                    }
+                }
+                return null;
+            };
+
+            for (Map<String, String> g : grades) {
+                String title = g.getOrDefault("title", "").trim();
+                String grade = g.getOrDefault("grade", "").trim();
+                if (title.isBlank() || grade.isBlank() || "-".equals(grade)) continue;
+                String subId = resolveSubjectId.apply(g.get("courseId"), g.get("courseName"));
+                String needle = title.toLowerCase();
+                for (TaskItem t : userTasks) {
+                    if (subId != null && !subId.equals(t.getSubjectId())) continue;
+                    String tt = t.getTitle() != null ? t.getTitle().toLowerCase() : "";
+                    if (!tt.isBlank() && (needle.contains(tt) || tt.contains(needle))) {
+                        String prev = t.getGrade() != null ? t.getGrade().trim() : "";
+                        if (!grade.equals(prev)) {
+                            t.setGrade(grade);
+                            t.setStatus("done");
+                            updatedGrades[0]++;
+                        }
+                    }
+                }
+            }
+
+            for (Map<String, String> td : todos) {
+                String title = td.getOrDefault("title", "").trim();
+                String dueDate = td.getOrDefault("dueDate", "").trim();
+                if (title.isBlank()) continue;
+                String subId = resolveSubjectId.apply(td.get("courseId"), td.get("courseName"));
+                if (subId == null && !userSubjects.isEmpty()) {
+                    subId = userSubjects.get(0).getId();
+                }
+                if (subId == null) continue;
+
+                String needle = title.toLowerCase();
+                TaskItem match = null;
+                for (TaskItem t : userTasks) {
+                    if (!subId.equals(t.getSubjectId())) continue;
+                    String tt = t.getTitle() != null ? t.getTitle().toLowerCase() : "";
+                    if (!tt.isBlank() && (tt.equals(needle) || needle.contains(tt) || tt.contains(needle))) {
+                        match = t;
+                        break;
+                    }
+                }
+                if (match == null) {
+                    TaskItem created = new TaskItem();
+                    created.setId(java.util.UUID.randomUUID().toString().substring(0, 8));
+                    created.setOwnerId(ownerId);
+                    created.setSubjectId(subId);
+                    created.setTitle(title);
+                    created.setDueDate(dueDate);
+                    created.setStatus("pending");
+                    db.getTasks().add(created);
+                    createdTodos[0]++;
+                } else if (!dueDate.isBlank() && !dueDate.equals(match.getDueDate())) {
+                    match.setDueDate(dueDate);
+                    updatedTodos[0]++;
+                }
+            }
+        });
+
+        return Map.of(
+                "status", "ok",
+                "ownerId", ownerId,
+                "updatedGrades", updatedGrades[0],
+                "createdTodos", createdTodos[0],
+                "updatedTodos", updatedTodos[0]
+        );
+    }
+
+    @CrossOrigin(origins = "*")
+    @PostMapping("/ioc/orchestrator-sync")
+    public Map<String, Object> syncOrchestratorConfig(
+            @RequestBody Map<String, Object> payload,
+            HttpServletRequest request
+    ) {
+        String ownerId = authService.resolveRequestOwnerId(request);
+        String moodleToken = payload.get("moodleToken") != null ? String.valueOf(payload.get("moodleToken")).trim() : "";
+        String chatId = payload.get("chatId") != null ? String.valueOf(payload.get("chatId")).trim() : "";
+        @SuppressWarnings("unchecked")
+        List<String> botTokens = payload.get("botTokens") instanceof List<?> rawList
+                ? rawList.stream().filter(java.util.Objects::nonNull).map(String::valueOf).map(String::trim)
+                        .filter(s -> !s.isBlank()).toList()
+                : List.of();
+
+        int[] activeExtras = {0};
+        store.write(db -> {
+            com.micampus.model.CampusConfig cfg = (ownerId != null && !ownerId.isBlank())
+                    ? db.getUserConfigs().computeIfAbsent(ownerId, k -> new com.micampus.model.CampusConfig())
+                    : db.getConfig();
+
+            if (!moodleToken.isBlank()) {
+                cfg.setIocMoodleToken(moodleToken);
+            }
+            if (!chatId.isBlank() && (cfg.getTelegramChatId() == null || cfg.getTelegramChatId().isBlank())) {
+                cfg.setTelegramChatId(chatId);
+            }
+            if (!botTokens.isEmpty()) {
+                java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>(
+                        cfg.getExtraTelegramBotTokens() != null ? cfg.getExtraTelegramBotTokens() : List.of()
+                );
+                for (String tok : botTokens) {
+                    if (cfg.getTelegramBotToken() == null || cfg.getTelegramBotToken().isBlank()) {
+                        cfg.setTelegramBotToken(tok);
+                    } else if (!tok.equals(cfg.getTelegramBotToken().trim())) {
+                        merged.add(tok);
+                    }
+                }
+                cfg.setExtraTelegramBotTokens(new java.util.ArrayList<>(merged));
+                cfg.setTelegramEnabled(true);
+                activeExtras[0] = merged.size();
+            }
+        });
+
+        return Map.of(
+                "status", "ok",
+                "moodleConnected", !moodleToken.isBlank(),
+                "extraBotsCount", activeExtras[0]
+        );
+    }
+
     @GetMapping("/ioc/extension.zip")
     public ResponseEntity<byte[]> downloadChromeExtension() throws IOException {
         Path extDir = Path.of("chrome-extension");
