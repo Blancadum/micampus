@@ -31,6 +31,7 @@ public class TelegramBotService {
     private final AiAssistantService aiAssistantService;
     private final AiAgentOrchestrator aiAgentOrchestrator;
     private final QuizService quizService;
+    private final MoodleIocService moodleIocService;
     private final ObjectMapper mapper = new ObjectMapper();
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
@@ -45,13 +46,15 @@ public class TelegramBotService {
             CalendarAndCoachService calendarAndCoachService,
             AiAssistantService aiAssistantService,
             AiAgentOrchestrator aiAgentOrchestrator,
-            QuizService quizService) {
+            QuizService quizService,
+            MoodleIocService moodleIocService) {
         this.store = store;
         this.authService = authService;
         this.calendarAndCoachService = calendarAndCoachService;
         this.aiAssistantService = aiAssistantService;
         this.aiAgentOrchestrator = aiAgentOrchestrator;
         this.quizService = quizService;
+        this.moodleIocService = moodleIocService;
     }
 
     private CampusConfig resolveBotConfig(com.micampus.model.CampusDatabase db, String ownerId) {
@@ -61,40 +64,53 @@ public class TelegramBotService {
         return db.getConfig();
     }
 
+    private record BotTarget(String ownerKey, String token, CampusConfig cfg) {}
+
     @Scheduled(fixedDelay = 3_000)
     public void pollUpdates() {
-        Map<String, CampusConfig> activeBots = store.read(db -> {
-            Map<String, CampusConfig> bots = new java.util.LinkedHashMap<>();
+        List<BotTarget> activeBots = store.read(db -> {
+            List<BotTarget> bots = new java.util.ArrayList<>();
             java.util.Set<String> seenTokens = new java.util.HashSet<>();
             for (Map.Entry<String, CampusConfig> entry : db.getUserConfigs().entrySet()) {
-                CampusConfig cfg = entry.getValue();
-                if (cfg != null && cfg.isTelegramEnabled()
-                        && cfg.getTelegramBotToken() != null && !cfg.getTelegramBotToken().isBlank()) {
-                    String tok = cfg.getTelegramBotToken().trim();
-                    if (seenTokens.add(tok)) {
-                        bots.put(entry.getKey(), cfg);
-                    }
-                }
+                collectBotTargets(entry.getKey(), entry.getValue(), seenTokens, bots);
             }
-            CampusConfig global = db.getConfig();
-            if (global != null && global.isTelegramEnabled()
-                    && global.getTelegramBotToken() != null && !global.getTelegramBotToken().isBlank()) {
-                String tok = global.getTelegramBotToken().trim();
-                if (seenTokens.add(tok)) {
-                    bots.put("global", global);
-                }
-            }
+            collectBotTargets("global", db.getConfig(), seenTokens, bots);
             return bots;
         });
 
-        for (Map.Entry<String, CampusConfig> entry : activeBots.entrySet()) {
-            pollSingleBot(entry.getKey(), entry.getValue());
+        for (BotTarget target : activeBots) {
+            pollSingleBot(target.ownerKey(), target.token(), target.cfg());
         }
     }
 
-    private void pollSingleBot(String ownerKey, CampusConfig cfg) {
-        String token = cfg.getTelegramBotToken().trim();
-        long lastUpdateId = lastUpdateIdByOwner.getOrDefault(ownerKey, 0L);
+    private void collectBotTargets(
+            String ownerKey,
+            CampusConfig cfg,
+            java.util.Set<String> seenTokens,
+            List<BotTarget> out
+    ) {
+        if (cfg == null || !cfg.isTelegramEnabled()) return;
+        if (cfg.getTelegramBotToken() != null && !cfg.getTelegramBotToken().isBlank()) {
+            String tok = cfg.getTelegramBotToken().trim();
+            if (seenTokens.add(tok)) {
+                out.add(new BotTarget(ownerKey, tok, cfg));
+            }
+        }
+        if (cfg.getExtraTelegramBotTokens() != null) {
+            for (String extra : cfg.getExtraTelegramBotTokens()) {
+                if (extra != null && !extra.isBlank()) {
+                    String tok = extra.trim();
+                    if (seenTokens.add(tok)) {
+                        out.add(new BotTarget(ownerKey, tok, cfg));
+                    }
+                }
+            }
+        }
+    }
+
+    private void pollSingleBot(String ownerKey, String token, CampusConfig cfg) {
+        String offsetKey = ownerKey + ":" + token.substring(0, Math.min(12, token.length()));
+        long lastUpdateId = lastUpdateIdByOwner.getOrDefault(offsetKey, 0L);
         String effectiveOwner = "global".equals(ownerKey) ? null : ownerKey;
         try {
             String url = "https://api.telegram.org/bot" + token + "/getUpdates?timeout=1&offset=" + (lastUpdateId + 1);
@@ -109,7 +125,7 @@ public class TelegramBotService {
                 long updateId = update.path("update_id").asLong(0);
                 if (updateId > lastUpdateId) {
                     lastUpdateId = updateId;
-                    lastUpdateIdByOwner.put(ownerKey, updateId);
+                    lastUpdateIdByOwner.put(offsetKey, updateId);
                 }
 
                 JsonNode msg = update.path("message");
@@ -152,6 +168,8 @@ public class TelegramBotService {
 
                     Comandos disponibles:
                     /entregas — Ver entregas urgentes y próximas
+                    /notas — Ver últimas notas en Moodle IOC
+                    /boletin — Ver últimos boletines y avisos IOC
                     /soluciones — Ver fechas de publicación de soluciones de EACs
                     /asignaturas — Ver tus asignaturas
                     /plan — Generar plan de estudio con tu IA
@@ -161,6 +179,7 @@ public class TelegramBotService {
                     /agente <id> <asig> <unidad> | <pregunta> — Consultar a un agente
                     /nueva Asignatura | Título | YYYY-MM-DD — Crear entrega
                     /hecha Título — Marcar una entrega como completada
+                    /token <token_moodle> — Conectar tu token del Campus IOC
                     /limpiar — Reiniciar memoria de esta conversación
 
                     También puedes escribirme cualquier duda libremente (recuerdo el contexto del chat).
@@ -168,6 +187,22 @@ public class TelegramBotService {
         }
 
         String historyKey = (ownerId != null ? ownerId : "global") + ":" + chatId;
+        if (lower.startsWith("/token")) {
+            String newToken = text.substring(6).trim();
+            if (newToken.isBlank()) return "Uso: /token TU_TOKEN_DE_MOODLE";
+            store.write(db -> resolveBotConfig(db, ownerId).setIocMoodleToken(newToken));
+            cfg.setIocMoodleToken(newToken);
+            return "✅ Token de Moodle IOC guardado. Ya puedes usar /notas, /boletin y /entregas.";
+        }
+
+        if (lower.startsWith("/notas")) {
+            return moodleIocService.fetchGradesSummary(cfg.getIocMoodleToken());
+        }
+
+        if (lower.startsWith("/boletin") || lower.startsWith("/avisos")) {
+            return moodleIocService.fetchNewsSummary(cfg.getIocMoodleToken());
+        }
+
         if (lower.startsWith("/limpiar")) {
             chatHistory.remove(historyKey);
             return "🧹 Memoria del chat reiniciada.";
@@ -247,6 +282,12 @@ public class TelegramBotService {
                 }
                 sb.append("\n");
             }
+            if (cfg.getIocMoodleToken() != null && !cfg.getIocMoodleToken().isBlank()) {
+                String moodleTodos = moodleIocService.fetchTodosSummary(cfg.getIocMoodleToken());
+                if (!moodleTodos.isBlank()) {
+                    sb.append("\n").append(moodleTodos);
+                }
+            }
             return sb.toString();
         }
 
@@ -265,6 +306,12 @@ public class TelegramBotService {
                 sb.append("• *").append(s.get("subjectTitle")).append("*: ").append(s.get("title"))
                         .append(" — ").append(tag).append("\n");
             }
+            if (cfg.getIocMoodleToken() != null && !cfg.getIocMoodleToken().isBlank()) {
+                String moodleTodos = moodleIocService.fetchTodosSummary(cfg.getIocMoodleToken());
+                if (!moodleTodos.isBlank()) {
+                    sb.append("\n").append(moodleTodos);
+                }
+            }
             return sb.toString();
         }
 
@@ -279,6 +326,12 @@ public class TelegramBotService {
                 for (Map<String, Object> it : items) {
                     sb.append("• ").append(it.get("subjectTitle")).append(": ").append(it.get("title"))
                             .append(" (").append(it.get("dueDate")).append(")\n");
+                }
+            }
+            if (cfg.getIocMoodleToken() != null && !cfg.getIocMoodleToken().isBlank()) {
+                String moodleTodos = moodleIocService.fetchTodosSummary(cfg.getIocMoodleToken());
+                if (!moodleTodos.isBlank()) {
+                    sb.append("\n").append(moodleTodos);
                 }
             }
             return sb.toString();
@@ -299,6 +352,12 @@ public class TelegramBotService {
                         .append(a.get("role")).append("\n");
             }
             sb.append("\nEjemplo: `/auditar desp u2` o `/agente escritor desp u2 | Resume WildFly`");
+            if (cfg.getIocMoodleToken() != null && !cfg.getIocMoodleToken().isBlank()) {
+                String moodleTodos = moodleIocService.fetchTodosSummary(cfg.getIocMoodleToken());
+                if (!moodleTodos.isBlank()) {
+                    sb.append("\n").append(moodleTodos);
+                }
+            }
             return sb.toString();
         }
 

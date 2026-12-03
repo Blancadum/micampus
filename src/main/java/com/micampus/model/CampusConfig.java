@@ -52,6 +52,8 @@ public class CampusConfig {
     private String authPassword = "";
     private String contactEmail = "";
     private boolean newsletterEnabled = false;
+    private String iocMoodleToken = "";
+    private List<String> extraTelegramBotTokens = new ArrayList<>();
 
     public CampusConfig() {
     }
@@ -437,5 +439,21 @@ public class CampusConfig {
 
     public void setEmailKeywords(String emailKeywords) {
         this.emailKeywords = emailKeywords != null ? emailKeywords : "";
+    }
+
+    public String getIocMoodleToken() {
+        return iocMoodleToken;
+    }
+
+    public void setIocMoodleToken(String iocMoodleToken) {
+        this.iocMoodleToken = iocMoodleToken != null ? iocMoodleToken : "";
+    }
+
+    public List<String> getExtraTelegramBotTokens() {
+        return extraTelegramBotTokens;
+    }
+
+    public void setExtraTelegramBotTokens(List<String> extraTelegramBotTokens) {
+        this.extraTelegramBotTokens = extraTelegramBotTokens != null ? extraTelegramBotTokens : new ArrayList<>();
     }
 }
