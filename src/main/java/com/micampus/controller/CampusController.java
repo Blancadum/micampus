@@ -10,6 +10,7 @@ import com.micampus.model.SubjectGroup;
 import com.micampus.model.TaskItem;
 import com.micampus.model.UploadedFile;
 import com.micampus.repository.CampusStore;
+import com.micampus.service.AiAssistantService;
 import com.micampus.service.AuthService;
 import com.micampus.service.BackupService;
 import com.micampus.service.NoteImporterService;
@@ -44,12 +45,13 @@ public class CampusController {
     private final TelegramBotService telegramBotService;
     private final PdfExportService pdfExportService;
     private final AuthService authService;
+    private final AiAssistantService aiAssistantService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public CampusController(CampusStore store, SearchIndexService searchService,
                             BackupService backupService, NoteImporterService noteImporterService,
                             TelegramBotService telegramBotService, PdfExportService pdfExportService,
-                            AuthService authService) {
+                            AuthService authService, AiAssistantService aiAssistantService) {
         this.store = store;
         this.searchService = searchService;
         this.backupService = backupService;
@@ -57,6 +59,7 @@ public class CampusController {
         this.telegramBotService = telegramBotService;
         this.pdfExportService = pdfExportService;
         this.authService = authService;
+        this.aiAssistantService = aiAssistantService;
     }
 
     private CampusConfig resolveUserConfig(CampusDatabase db, String ownerId) {
@@ -731,6 +734,20 @@ public class CampusController {
                 "createdTodos", createdTodos[0],
                 "updatedTodos", updatedTodos[0]
         );
+    }
+
+    @PostMapping("/internal/ai-chat")
+    public ResponseEntity<Map<String, String>> internalAiChat(@RequestBody Map<String, Object> payload) {
+        String prompt = payload.get("prompt") != null ? String.valueOf(payload.get("prompt")).trim() : "";
+        if (prompt.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "prompt is required"));
+        }
+        try {
+            String reply = aiAssistantService.transformWithConfiguredAi("chat", prompt);
+            return ResponseEntity.ok(Map.of("reply", reply != null ? reply.trim() : ""));
+        } catch (Exception ex) {
+            return ResponseEntity.status(502).body(Map.of("error", ex.getMessage() != null ? ex.getMessage() : "AI error"));
+        }
     }
 
     @CrossOrigin(origins = "*")

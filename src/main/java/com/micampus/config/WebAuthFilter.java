@@ -52,7 +52,7 @@ public class WebAuthFilter extends OncePerRequestFilter {
             return;
         }
 
-        if ("/api/internal/ioc-bridge".equals(path)) {
+        if (path.startsWith("/api/internal/")) {
             String provided = request.getHeader("X-Bridge-Secret");
             if (!bridgeSecret.isEmpty() && provided != null
                     && MessageDigest.isEqual(bridgeSecret.getBytes(StandardCharsets.UTF_8), provided.trim().getBytes(StandardCharsets.UTF_8))) {
