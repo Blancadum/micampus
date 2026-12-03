@@ -330,10 +330,13 @@ public class AiAssistantService {
     private String callProfile(AiProfile profile, String mode, String rawText) throws IOException, InterruptedException {
         String provider = profile.getProvider() != null ? profile.getProvider().trim().toLowerCase() : "none";
         String selectedModel = !isBlank(profile.getModel()) ? profile.getModel().trim() : defaultModelFor(provider);
-        IntensityProfile intensity = resolveIntensity(profile.getIntensity());
-        String prompt = buildPrompt(mode)
-                + (intensity.promptHint().isEmpty() ? "" : ("\n" + intensity.promptHint()))
-                + "\n\n---\nCONTENIDO ORIGINAL:\n" + rawText;
+        boolean isRaw = "raw".equalsIgnoreCase(mode);
+        IntensityProfile intensity = isRaw ? resolveIntensity("concise") : resolveIntensity(profile.getIntensity());
+        String prompt = isRaw
+                ? rawText
+                : buildPrompt(mode)
+                    + (intensity.promptHint().isEmpty() ? "" : ("\n" + intensity.promptHint()))
+                    + "\n\n---\nCONTENIDO ORIGINAL:\n" + rawText;
 
         return switch (provider) {
             case "gemini" -> {
