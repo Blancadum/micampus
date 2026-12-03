@@ -482,20 +482,90 @@ public class TelegramBotService {
         String url = "https://api.telegram.org/bot" + token + "/sendMessage";
         String remaining = text != null ? text : "";
         while (!remaining.isEmpty()) {
-            String chunk = remaining.length() > 4000 ? remaining.substring(0, 4000) : remaining;
-            remaining = remaining.length() > 4000 ? remaining.substring(4000) : "";
-            Map<String, Object> body = Map.of("chat_id", chatId, "text", chunk);
-            HttpRequest req = HttpRequest.newBuilder()
-                    .uri(URI.create(url))
-                    .timeout(Duration.ofSeconds(15))
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)))
-                    .build();
-            HttpResponse<String> res = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+            String chunk = remaining.length() > 3800 ? remaining.substring(0, 3800) : remaining;
+            remaining = remaining.length() > 3800 ? remaining.substring(3800) : "";
+
+            String htmlChunk = markdownToTelegramHtml(chunk);
+            HttpResponse<String> res = postSendMessage(url, Map.of(
+                    "chat_id", chatId,
+                    "text", htmlChunk,
+                    "parse_mode", "HTML"
+            ));
             if (res.statusCode() >= 400) {
-                throw new IOException("Error Telegram (" + res.statusCode() + "): " + res.body());
+                // Fallback a texto plano si algún carácter HTML no cuadrara
+                res = postSendMessage(url, Map.of("chat_id", chatId, "text", chunk));
+                if (res.statusCode() >= 400) {
+                    throw new IOException("Error Telegram (" + res.statusCode() + "): " + res.body());
+                }
             }
         }
+    }
+
+    private HttpResponse<String> postSendMessage(String url, Map<String, Object> body)
+            throws IOException, InterruptedException {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .timeout(Duration.ofSeconds(15))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)))
+                .build();
+        return httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+    }
+
+    public String markdownToTelegramHtml(String md) {
+        if (md == null) return "";
+
+        // Proteger bloques de código ```...``` y código inline `...` antes de procesar negritas/cursivas
+        List<String> placeholders = new java.util.ArrayList<>();
+        java.util.regex.Matcher fenced = java.util.regex.Pattern
+                .compile("```(?:[a-zA-Z0-9_-]+)?\\R?([\\s\\S]*?)```")
+                .matcher(md);
+        StringBuilder sb = new StringBuilder();
+        while (fenced.find()) {
+            String code = escapeHtml(fenced.group(1).stripTrailing());
+            String token = "\u0000CODE" + placeholders.size() + "\u0000";
+            placeholders.add("<pre><code>" + code + "</code></pre>");
+            fenced.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(token));
+        }
+        fenced.appendTail(sb);
+
+        java.util.regex.Matcher inline = java.util.regex.Pattern
+                .compile("`([^`\\n]+)`")
+                .matcher(sb.toString());
+        sb = new StringBuilder();
+        while (inline.find()) {
+            String code = escapeHtml(inline.group(1));
+            String token = "\u0000CODE" + placeholders.size() + "\u0000";
+            placeholders.add("<code>" + code + "</code>");
+            inline.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(token));
+        }
+        inline.appendTail(sb);
+
+        String s = escapeHtml(sb.toString());
+
+        // Encabezados Markdown (### Título) -> negrita
+        s = s.replaceAll("(?m)^#{1,6}\\s+(.+)$", "<b>$1</b>");
+        // Viñetas de lista (* o - al inicio) -> punto limpio
+        s = s.replaceAll("(?m)^\\s*[*-]\\s+", "• ");
+        // Enlaces [texto](url)
+        s = s.replaceAll("\\[([^\\]]+)\\]\\((https?://[^)\\s]+)\\)", "<a href=\"$2\">$1</a>");
+        // Negrita **...** y __...__
+        s = s.replaceAll("\\*\\*(.+?)\\*\\*", "<b>$1</b>");
+        s = s.replaceAll("__(.+?)__", "<b>$1</b>");
+        // Cursiva *...* (sin cruzar saltos de línea)
+        s = s.replaceAll("\\*([^\\n*]+?)\\*", "<i>$1</i>");
+
+        for (int i = 0; i < placeholders.size(); i++) {
+            s = s.replace("\u0000CODE" + i + "\u0000", placeholders.get(i));
+        }
+        return s;
+    }
+
+    private String escapeHtml(String text) {
+        return text
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;");
     }
 
     private void handleQuizCommand(String token, String chatId, String text) {
