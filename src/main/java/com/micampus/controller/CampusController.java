@@ -742,8 +742,37 @@ public class CampusController {
         if (prompt.isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("error", "prompt is required"));
         }
+        String email = payload.get("email") != null ? String.valueOf(payload.get("email")).trim() : "";
+        String username = payload.get("username") != null ? String.valueOf(payload.get("username")).trim() : "";
+        String ownerId = null;
+        if (!email.isBlank() || !username.isBlank()) {
+            ownerId = store.read(db -> {
+                String fromUsers = db.getUsers().stream()
+                        .filter(u -> (!email.isBlank() && email.equalsIgnoreCase(u.getEmail()))
+                                || (!username.isBlank() && username.equalsIgnoreCase(u.getUsername())))
+                        .map(com.micampus.model.UserAccount::getId)
+                        .findFirst()
+                        .orElse(null);
+                if (fromUsers != null && !fromUsers.isBlank()) {
+                    return fromUsers;
+                }
+                return db.getUserConfigs().entrySet().stream()
+                        .filter(e -> {
+                            CampusConfig c = e.getValue();
+                            if (c == null) return false;
+                            return (!email.isBlank() && (email.equalsIgnoreCase(c.getContactEmail()) || email.equalsIgnoreCase(c.getAuthUsername())))
+                                    || (!username.isBlank() && username.equalsIgnoreCase(c.getAuthUsername()));
+                        })
+                        .map(Map.Entry::getKey)
+                        .findFirst()
+                        .orElse(null);
+            });
+            if (ownerId == null || ownerId.isBlank()) {
+                return ResponseEntity.status(403).body(Map.of("error", "No matching MiCampus user with AI key configured"));
+            }
+        }
         try {
-            String reply = aiAssistantService.transformWithConfiguredAi("raw", prompt);
+            String reply = aiAssistantService.transformWithConfiguredAiForOwner(ownerId, "raw", prompt);
             return ResponseEntity.ok(Map.of("reply", reply != null ? reply.trim() : ""));
         } catch (Exception ex) {
             return ResponseEntity.status(502).body(Map.of("error", ex.getMessage() != null ? ex.getMessage() : "AI error"));

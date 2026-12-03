@@ -395,7 +395,7 @@ public class TelegramBotService {
 
         // Mensaje libre: responder con la IA configurada + contexto del campus + memoria reciente
         try {
-            String answer = aiAssistantService.askWithCampusContext(text, snapshot);
+            String answer = aiAssistantService.askWithCampusContext(ownerId, text, snapshot);
             appendHistory(historyKey, text, answer.length() > 600 ? answer.substring(0, 600) + "..." : answer);
             return answer;
         } catch (Exception e) {
@@ -456,7 +456,7 @@ public class TelegramBotService {
 
                     """ + context + (recentHistory != null && !recentHistory.isEmpty() ? "\nHISTORIAL RECIENTE:\n" + String.join("\n", recentHistory) + "\n" : "") + "\nMENSAJE DEL ESTUDIANTE:\n" + text;
 
-            String raw = aiAssistantService.transformWithConfiguredAi("raw", prompt);
+            String raw = aiAssistantService.transformWithConfiguredAiForOwner(ownerId, "raw", prompt);
             if (raw == null || raw.isBlank()) return null;
             int start = raw.indexOf('{');
             int end = raw.lastIndexOf('}');

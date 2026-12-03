@@ -101,13 +101,17 @@ public class AiAssistantService {
      * respecto al PDF/texto original.
      */
     public String transformWithConfiguredAi(String mode, String rawText) throws IOException, InterruptedException {
+        return transformWithConfiguredAiForOwner(null, mode, rawText);
+    }
+
+    public String transformWithConfiguredAiForOwner(String ownerId, String mode, String rawText) throws IOException, InterruptedException {
         boolean isBookMode = mode == null || mode.isBlank()
                 || "book".equalsIgnoreCase(mode)
                 || "markdown".equalsIgnoreCase(mode);
         if (isBookMode && countWords(rawText) >= 250) {
             return transformBookWithDensityCheck(rawText);
         }
-        return callConfiguredChain(mode, rawText);
+        return callConfiguredChain(ownerId, mode, rawText);
     }
 
     /**
@@ -277,8 +281,28 @@ public class AiAssistantService {
         return chunks;
     }
 
+    private CampusConfig resolveAiConfig(com.micampus.model.CampusDatabase db, String ownerId) {
+        if (ownerId == null || ownerId.isBlank() || "global".equals(ownerId)) {
+            return db.getConfig();
+        }
+        CampusConfig userCfg = db.getUserConfigs().get(ownerId);
+        if (userCfg != null && !"none".equalsIgnoreCase(userCfg.getAiProvider() != null ? userCfg.getAiProvider().trim() : "none")) {
+            return userCfg;
+        }
+        boolean isPrimaryLegacyOwner = db.getUsers().isEmpty()
+                || ownerId.equals(db.getUsers().get(0).getId());
+        if (isPrimaryLegacyOwner) {
+            return db.getConfig();
+        }
+        return userCfg != null ? userCfg : new CampusConfig();
+    }
+
     private String callConfiguredChain(String mode, String rawText) throws IOException, InterruptedException {
-        CampusConfig cfg = store.read(db -> db.getConfig());
+        return callConfiguredChain(null, mode, rawText);
+    }
+
+    private String callConfiguredChain(String ownerId, String mode, String rawText) throws IOException, InterruptedException {
+        CampusConfig cfg = store.read(db -> resolveAiConfig(db, ownerId));
         List<AiProfile> chain = new java.util.ArrayList<>();
 
         AiProfile primary = primaryToProfile(cfg);
@@ -540,6 +564,10 @@ public class AiAssistantService {
     }
 
     public String askWithCampusContext(String question, List<String> recentHistory) throws IOException, InterruptedException {
+        return askWithCampusContext(null, question, recentHistory);
+    }
+
+    public String askWithCampusContext(String ownerId, String question, List<String> recentHistory) throws IOException, InterruptedException {
         String context = store.read(db -> {
             StringBuilder sb = new StringBuilder();
             sb.append("Fecha actual: ").append(java.time.LocalDate.now()).append("\n");
@@ -613,7 +641,7 @@ public class AiAssistantService {
         });
 
         StringBuilder fullPrompt = new StringBuilder();
-        CampusConfig cfg = store.read(db -> db.getConfig());
+        CampusConfig cfg = store.read(db -> resolveAiConfig(db, ownerId));
         String callMe = !isBlank(cfg.getBotCallMe()) ? cfg.getBotCallMe().trim() : cfg.getUserName();
         String soul = resolveSoulMarkdown(cfg);
         fullPrompt.append("LLAMA AL USUARIO: ").append(callMe).append("\n");
@@ -640,7 +668,7 @@ public class AiAssistantService {
         fullPrompt.append("\nESTILO DE RESPUESTA: Directa, cercana, visual y breve (máx. 6-8 líneas; sin preámbulos ni 'vamos a razonar paso a paso').\n");
         fullPrompt.append("FORMATO VISUAL OBLIGATORIO: Cuando listes entregas, fechas, notas o lecciones, usa líneas compactas con este patrón: '**SIGLA** Tarea — 📅 fecha' (ej: '**DES** EAC3 — 📅 16 dic') o '**SIGLA** Tarea — 🏆 nota' (ej: '**INT** EAC2 — 🏆 10,00'). Usa emojis (📅, ⏰, 🏆, ✅, 📚) y viñetas cortas.\n");
         fullPrompt.append("\nMENSAJE ACTUAL DEL USUARIO:\n").append(question);
-        return transformWithConfiguredAi("raw", fullPrompt.toString());
+        return transformWithConfiguredAiForOwner(ownerId, "raw", fullPrompt.toString());
     }
 
     private String fetchLiveIocTrackerContext(CampusConfig cfg) {
