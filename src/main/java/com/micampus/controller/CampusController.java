@@ -603,12 +603,27 @@ public class CampusController {
         String email = payload.get("email") != null ? String.valueOf(payload.get("email")).trim() : "";
         String username = payload.get("username") != null ? String.valueOf(payload.get("username")).trim() : "";
 
-        String ownerId = store.read(db -> db.getUsers().stream()
-                .filter(u -> (!email.isBlank() && email.equalsIgnoreCase(u.getEmail()))
-                        || (!username.isBlank() && username.equalsIgnoreCase(u.getUsername())))
-                .map(com.micampus.model.UserAccount::getId)
-                .findFirst()
-                .orElse(null));
+        String ownerId = store.read(db -> {
+            String fromUsers = db.getUsers().stream()
+                    .filter(u -> (!email.isBlank() && email.equalsIgnoreCase(u.getEmail()))
+                            || (!username.isBlank() && username.equalsIgnoreCase(u.getUsername())))
+                    .map(com.micampus.model.UserAccount::getId)
+                    .findFirst()
+                    .orElse(null);
+            if (fromUsers != null && !fromUsers.isBlank()) {
+                return fromUsers;
+            }
+            return db.getUserConfigs().entrySet().stream()
+                    .filter(e -> {
+                        CampusConfig c = e.getValue();
+                        if (c == null) return false;
+                        return (!email.isBlank() && (email.equalsIgnoreCase(c.getContactEmail()) || email.equalsIgnoreCase(c.getAuthUsername())))
+                                || (!username.isBlank() && username.equalsIgnoreCase(c.getAuthUsername()));
+                    })
+                    .map(Map.Entry::getKey)
+                    .findFirst()
+                    .orElse(null);
+        });
 
         if (ownerId == null || ownerId.isBlank()) {
             return Map.of("status", "skipped", "reason", "no_matching_user");
