@@ -743,7 +743,7 @@ public class CampusController {
             return ResponseEntity.badRequest().body(Map.of("error", "prompt is required"));
         }
         try {
-            String reply = aiAssistantService.transformWithConfiguredAi("chat", prompt);
+            String reply = aiAssistantService.transformWithConfiguredAi("raw", prompt);
             return ResponseEntity.ok(Map.of("reply", reply != null ? reply.trim() : ""));
         } catch (Exception ex) {
             return ResponseEntity.status(502).body(Map.of("error", ex.getMessage() != null ? ex.getMessage() : "AI error"));

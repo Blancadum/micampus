@@ -724,6 +724,9 @@ public class AiAssistantService {
     }
 
     private String buildPrompt(String mode) {
+        if ("raw".equalsIgnoreCase(mode)) {
+            return "";
+        }
         if ("chat".equalsIgnoreCase(mode)) {
             return "Eres el asistente personal de MiCampus. Responde de forma clara, breve y útil en español.";
         }
