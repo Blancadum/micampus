@@ -413,6 +413,14 @@ public class TelegramBotService {
             }
         }
 
+        // Mensaje libre: si las acciones están activas y pide completar/crear entregas, ejecutarlas primero
+        if (cfg.isTelegramAllowActions() && !text.startsWith("/")) {
+            String actionReply = tryExecuteNaturalAction(ownerId, text);
+            if (actionReply != null && !actionReply.isBlank()) {
+                return actionReply;
+            }
+        }
+
         // Mensaje libre: responder con la IA configurada + contexto del campus + memoria reciente
         try {
             List<String> history = chatHistory.computeIfAbsent(historyKey, k -> new java.util.ArrayList<>());
@@ -430,7 +438,117 @@ public class TelegramBotService {
             }
             return answer;
         } catch (Exception e) {
+            System.err.println("[Telegram] Error IA en chat libre: " + e.getMessage());
+            String provider = cfg.getAiProvider() != null ? cfg.getAiProvider().trim().toLowerCase() : "none";
+            if (!"none".equals(provider) && !provider.isBlank()) {
+                return "⚠️ Tuve un fallo momentáneo al consultar la IA. Prueba otra vez en unos segundos o usa /entregas o /asignaturas.";
+            }
             return "👋 Recibido. Para charlar con tu IA desde Telegram, conecta Gemini, OpenAI, Claude, Ollama o una API compatible en MiCampus → ⚙️ Ajustes.\nUsa /entregas o /asignaturas para consultas rápidas sin IA.";
+        }
+    }
+
+    private String tryExecuteNaturalAction(String ownerId, String text) {
+        String norm = java.text.Normalizer.normalize(text.toLowerCase(), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{InCombiningDiacriticalMarks}+", "");
+        boolean looksLikeAction = norm.matches(".*\\b(entregu\\w*|entregad\\w*|hech[oa]s?|complet\\w*|marc\\w*|termin\\w*|acab\\w*|list[oa]s?|quit\\w*|anad\\w*|crea\\w*|apunta\\w*|nueva)\\b.*");
+        if (!looksLikeAction) return null;
+
+        try {
+            String context = store.read(db -> {
+                Map<String, String> subNames = new java.util.HashMap<>();
+                StringBuilder sb = new StringBuilder();
+                sb.append("ASIGNATURAS:\n");
+                for (Subject s : db.getSubjects()) {
+                    if (!authService.matchesOwner(s.getOwnerId(), ownerId)) continue;
+                    subNames.put(s.getId(), s.getTitle());
+                    sb.append("- id=").append(s.getId()).append(" | ").append(s.getTitle()).append("\n");
+                }
+                sb.append("\nENTREGAS PENDIENTES:\n");
+                for (com.micampus.model.TaskItem t : db.getTasks()) {
+                    if (!authService.matchesOwner(t.getOwnerId(), ownerId)) continue;
+                    if ("done".equalsIgnoreCase(t.getStatus())) continue;
+                    sb.append("- id=").append(t.getId())
+                            .append(" | [").append(subNames.getOrDefault(t.getSubjectId(), "General")).append("] ")
+                            .append(t.getTitle())
+                            .append(" | fecha=").append(t.getDueDate() != null ? t.getDueDate() : "")
+                            .append("\n");
+                }
+                return sb.toString();
+            });
+
+            String prompt = """
+                    Analiza el mensaje del estudiante. Si está pidiendo marcar entregas pendientes como completadas/entregadas o crear nuevas entregas, devuelve ÚNICAMENTE un JSON válido (sin markdown ni texto extra) con este formato:
+                    {"completeTaskIds":["id1"],"createTasks":[{"subjectId":"subId","title":"título","dueDate":"YYYY-MM-DD"}]}
+                    Reglas:
+                    - Solo incluye en completeTaskIds los IDs exactos de ENTREGAS PENDIENTES que el usuario diga que ya entregó, hizo, terminó o quiere marcar como completadas.
+                    - Solo incluye en createTasks si pide explícitamente añadir/apuntar/crear una nueva entrega.
+                    - Si NO es una petición de acción (solo charla o pregunta), devuelve {"completeTaskIds":[],"createTasks":[]}.
+
+                    """ + context + "\nMENSAJE DEL ESTUDIANTE:\n" + text;
+
+            String raw = aiAssistantService.transformWithConfiguredAi("raw", prompt);
+            if (raw == null || raw.isBlank()) return null;
+            int start = raw.indexOf('{');
+            int end = raw.lastIndexOf('}');
+            if (start < 0 || end <= start) return null;
+
+            JsonNode root = mapper.readTree(raw.substring(start, end + 1));
+            List<String> completeIds = new java.util.ArrayList<>();
+            for (JsonNode n : root.path("completeTaskIds")) {
+                String id = n.asText("").trim();
+                if (!id.isEmpty()) completeIds.add(id);
+            }
+            List<Map<String, String>> creates = new java.util.ArrayList<>();
+            for (JsonNode n : root.path("createTasks")) {
+                String title = n.path("title").asText("").trim();
+                if (!title.isEmpty()) {
+                    creates.add(Map.of(
+                            "subjectId", n.path("subjectId").asText("").trim(),
+                            "title", title,
+                            "dueDate", n.path("dueDate").asText("").trim()
+                    ));
+                }
+            }
+            if (completeIds.isEmpty() && creates.isEmpty()) return null;
+
+            List<String> doneTitles = new java.util.ArrayList<>();
+            List<String> createdTitles = new java.util.ArrayList<>();
+            store.write(db -> {
+                for (com.micampus.model.TaskItem t : db.getTasks()) {
+                    if (!authService.matchesOwner(t.getOwnerId(), ownerId)) continue;
+                    if (completeIds.contains(t.getId()) && !"done".equalsIgnoreCase(t.getStatus())) {
+                        t.setStatus("done");
+                        doneTitles.add(t.getTitle());
+                    }
+                }
+                for (Map<String, String> c : creates) {
+                    com.micampus.model.TaskItem nt = new com.micampus.model.TaskItem();
+                    nt.setId(java.util.UUID.randomUUID().toString().substring(0, 8));
+                    nt.setOwnerId(ownerId);
+                    nt.setSubjectId(c.get("subjectId"));
+                    nt.setTitle(c.get("title"));
+                    nt.setDueDate(c.get("dueDate"));
+                    nt.setStatus("pending");
+                    db.getTasks().add(nt);
+                    createdTitles.add(nt.getTitle());
+                }
+            });
+
+            if (doneTitles.isEmpty() && createdTitles.isEmpty()) return null;
+            StringBuilder reply = new StringBuilder();
+            if (!doneTitles.isEmpty()) {
+                reply.append("✅ **Marcadas como entregadas / completadas:**\n");
+                for (String dt : doneTitles) reply.append("• ").append(dt).append("\n");
+            }
+            if (!createdTitles.isEmpty()) {
+                if (!reply.isEmpty()) reply.append("\n");
+                reply.append("📝 **Añadidas al campus:**\n");
+                for (String ct : createdTitles) reply.append("• ").append(ct).append("\n");
+            }
+            return reply.toString().trim();
+        } catch (Exception e) {
+            System.err.println("[Telegram] Error ejecutando acción natural: " + e.getMessage());
+            return null;
         }
     }
 
