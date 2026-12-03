@@ -455,39 +455,48 @@ public class TelegramBotService {
     private String tryExecuteNaturalAction(String ownerId, String text, List<String> recentHistory) {
         String norm = java.text.Normalizer.normalize(text.toLowerCase(), java.text.Normalizer.Form.NFD)
                 .replaceAll("\\p{InCombiningDiacriticalMarks}+", "");
-        boolean looksLikeAction = norm.matches(".*\\b(entregu\\w*|entregad\\w*|hech[oa]s?|complet\\w*|marc\\w*|termin\\w*|acab\\w*|list[oa]s?|quit\\w*|anad\\w*|crea\\w*|apunta\\w*|nueva|hazlo|cambialo|te lo he pedido)\\b.*");
+        boolean looksLikeAction = norm.matches(".*\\b(entregu\\w*|entregad\\w*|hech[oa]s?|complet\\w*|marc\\w*|termin\\w*|acab\\w*|list[oa]s?|quit\\w*|borr\\w*|elimin\\w*|anad\\w*|crea\\w*|apunta\\w*|nueva|cambi\\w*|aplaz\\w*|pospon\\w*|muev\\w*|mover|pasa\\w*|fecha|nota|calific\\w*|reabr\\w*|pendiente|edita\\w*|actualiz\\w*|modific\\w*|pon\\w*|hazlo|cambialo|actualizalo|te lo he pedido)\\b.*");
         if (!looksLikeAction) return null;
 
         try {
             String context = store.read(db -> {
                 Map<String, String> subNames = new java.util.HashMap<>();
                 StringBuilder sb = new StringBuilder();
+                sb.append("FECHA ACTUAL: ").append(java.time.LocalDate.now()).append("\n");
                 sb.append("ASIGNATURAS:\n");
                 for (Subject s : db.getSubjects()) {
                     if (!authService.matchesOwner(s.getOwnerId(), ownerId)) continue;
                     subNames.put(s.getId(), s.getTitle());
                     sb.append("- id=").append(s.getId()).append(" | ").append(s.getTitle()).append("\n");
                 }
-                sb.append("\nENTREGAS PENDIENTES:\n");
+                sb.append("\nENTREGAS / TAREAS:\n");
                 for (com.micampus.model.TaskItem t : db.getTasks()) {
                     if (!authService.matchesOwner(t.getOwnerId(), ownerId)) continue;
-                    if ("done".equalsIgnoreCase(t.getStatus())) continue;
                     sb.append("- id=").append(t.getId())
                             .append(" | [").append(subNames.getOrDefault(t.getSubjectId(), "General")).append("] ")
                             .append(t.getTitle())
+                            .append(" | status=").append(t.getStatus() != null ? t.getStatus() : "pending")
                             .append(" | fecha=").append(t.getDueDate() != null ? t.getDueDate() : "")
+                            .append(t.getGrade() != null && !t.getGrade().isBlank() ? " | nota=" + t.getGrade() : "")
                             .append("\n");
                 }
+                sb.append("\nLECCIONES PENDIENTES (muestra):\n");
+                db.getLessons().stream()
+                        .filter(l -> authService.matchesOwner(l.getOwnerId(), ownerId) && !l.isCompleted())
+                        .limit(35)
+                        .forEach(l -> sb.append("- id=").append(l.getId())
+                                .append(" | [").append(subNames.getOrDefault(l.getSubjectId(), "General")).append("] ")
+                                .append(l.getUnit()).append(": ").append(l.getTitle()).append("\n"));
                 return sb.toString();
             });
 
             String prompt = """
-                    Analiza el mensaje del estudiante. Si está pidiendo marcar entregas pendientes como completadas/entregadas o crear nuevas entregas, devuelve ÚNICAMENTE un JSON válido (sin markdown ni texto extra) con este formato:
-                    {"completeTaskIds":["id1"],"createTasks":[{"subjectId":"subId","title":"título","dueDate":"YYYY-MM-DD"}]}
+                    Analiza el mensaje del estudiante. Si pide modificar la base de datos del campus (marcar entregas/lecciones completadas, cambiar fechas, poner notas, cambiar estado, borrar o crear entregas), devuelve ÚNICAMENTE un JSON válido (sin markdown ni texto extra) con este formato:
+                    {"completeTaskIds":["id1"],"deleteTaskIds":[],"updateTasks":[{"id":"id2","status":"","dueDate":"YYYY-MM-DD","grade":"","title":""}],"createTasks":[{"subjectId":"subId","title":"título","dueDate":"YYYY-MM-DD"}],"completeLessonIds":[]}
                     Reglas:
-                    - Solo incluye en completeTaskIds los IDs exactos de ENTREGAS PENDIENTES que el usuario diga que ya entregó, hizo, terminó o quiere marcar como completadas.
-                    - Solo incluye en createTasks si pide explícitamente añadir/apuntar/crear una nueva entrega.
-                    - Si NO es una petición de acción (solo charla o pregunta), devuelve {"completeTaskIds":[],"createTasks":[]}.
+                    - En updateTasks incluye solo los campos que el usuario pida cambiar (deja "" en los demás).
+                    - Usa status="done", "pending" o "in_progress" si pide cambiar el estado.
+                    - Si NO es una petición de modificación (solo charla o pregunta), devuelve todas las listas vacías [].
 
                     """ + context + (recentHistory != null && !recentHistory.isEmpty() ? "\nHISTORIAL RECIENTE:\n" + String.join("\n", recentHistory) + "\n" : "") + "\nMENSAJE DEL ESTUDIANTE:\n" + text;
 
@@ -503,6 +512,24 @@ public class TelegramBotService {
                 String id = n.asText("").trim();
                 if (!id.isEmpty()) completeIds.add(id);
             }
+            List<String> deleteIds = new java.util.ArrayList<>();
+            for (JsonNode n : root.path("deleteTaskIds")) {
+                String id = n.asText("").trim();
+                if (!id.isEmpty()) deleteIds.add(id);
+            }
+            List<Map<String, String>> updates = new java.util.ArrayList<>();
+            for (JsonNode n : root.path("updateTasks")) {
+                String id = n.path("id").asText("").trim();
+                if (!id.isEmpty()) {
+                    updates.add(Map.of(
+                            "id", id,
+                            "status", n.path("status").asText("").trim(),
+                            "dueDate", n.path("dueDate").asText("").trim(),
+                            "grade", n.path("grade").asText("").trim(),
+                            "title", n.path("title").asText("").trim()
+                    ));
+                }
+            }
             List<Map<String, String>> creates = new java.util.ArrayList<>();
             for (JsonNode n : root.path("createTasks")) {
                 String title = n.path("title").asText("").trim();
@@ -514,16 +541,42 @@ public class TelegramBotService {
                     ));
                 }
             }
-            if (completeIds.isEmpty() && creates.isEmpty()) return null;
+            List<String> completeLessonIds = new java.util.ArrayList<>();
+            for (JsonNode n : root.path("completeLessonIds")) {
+                String id = n.asText("").trim();
+                if (!id.isEmpty()) completeLessonIds.add(id);
+            }
+            if (completeIds.isEmpty() && deleteIds.isEmpty() && updates.isEmpty() && creates.isEmpty() && completeLessonIds.isEmpty()) {
+                return null;
+            }
 
             List<String> doneTitles = new java.util.ArrayList<>();
+            List<String> updatedTitles = new java.util.ArrayList<>();
+            List<String> deletedTitles = new java.util.ArrayList<>();
             List<String> createdTitles = new java.util.ArrayList<>();
+            List<String> lessonTitles = new java.util.ArrayList<>();
             store.write(db -> {
-                for (com.micampus.model.TaskItem t : db.getTasks()) {
+                java.util.Iterator<com.micampus.model.TaskItem> it = db.getTasks().iterator();
+                while (it.hasNext()) {
+                    com.micampus.model.TaskItem t = it.next();
                     if (!authService.matchesOwner(t.getOwnerId(), ownerId)) continue;
+                    if (deleteIds.contains(t.getId())) {
+                        deletedTitles.add(t.getTitle());
+                        it.remove();
+                        continue;
+                    }
                     if (completeIds.contains(t.getId()) && !"done".equalsIgnoreCase(t.getStatus())) {
                         t.setStatus("done");
                         doneTitles.add(t.getTitle());
+                    }
+                    for (Map<String, String> u : updates) {
+                        if (!u.get("id").equals(t.getId())) continue;
+                        boolean changed = false;
+                        if (!u.get("status").isEmpty()) { t.setStatus(u.get("status")); changed = true; }
+                        if (!u.get("dueDate").isEmpty()) { t.setDueDate(u.get("dueDate")); changed = true; }
+                        if (!u.get("grade").isEmpty()) { t.setGrade(u.get("grade")); changed = true; }
+                        if (!u.get("title").isEmpty()) { t.setTitle(u.get("title")); changed = true; }
+                        if (changed) updatedTitles.add(t.getTitle());
                     }
                 }
                 for (Map<String, String> c : creates) {
@@ -537,18 +590,42 @@ public class TelegramBotService {
                     db.getTasks().add(nt);
                     createdTitles.add(nt.getTitle());
                 }
+                for (com.micampus.model.Lesson l : db.getLessons()) {
+                    if (!authService.matchesOwner(l.getOwnerId(), ownerId)) continue;
+                    if (completeLessonIds.contains(l.getId()) && !l.isCompleted()) {
+                        l.setCompleted(true);
+                        lessonTitles.add(l.getTitle());
+                    }
+                }
             });
 
-            if (doneTitles.isEmpty() && createdTitles.isEmpty()) return null;
+            if (doneTitles.isEmpty() && updatedTitles.isEmpty() && deletedTitles.isEmpty() && createdTitles.isEmpty() && lessonTitles.isEmpty()) {
+                return null;
+            }
             StringBuilder reply = new StringBuilder();
             if (!doneTitles.isEmpty()) {
                 reply.append("✅ **Marcadas como entregadas / completadas:**\n");
                 for (String dt : doneTitles) reply.append("• ").append(dt).append("\n");
             }
+            if (!updatedTitles.isEmpty()) {
+                if (!reply.isEmpty()) reply.append("\n");
+                reply.append("✏️ **Actualizadas en el campus:**\n");
+                for (String ut : updatedTitles) reply.append("• ").append(ut).append("\n");
+            }
             if (!createdTitles.isEmpty()) {
                 if (!reply.isEmpty()) reply.append("\n");
                 reply.append("📝 **Añadidas al campus:**\n");
                 for (String ct : createdTitles) reply.append("• ").append(ct).append("\n");
+            }
+            if (!deletedTitles.isEmpty()) {
+                if (!reply.isEmpty()) reply.append("\n");
+                reply.append("🗑️ **Eliminadas del campus:**\n");
+                for (String dt : deletedTitles) reply.append("• ").append(dt).append("\n");
+            }
+            if (!lessonTitles.isEmpty()) {
+                if (!reply.isEmpty()) reply.append("\n");
+                reply.append("📚 **Lecciones completadas:**\n");
+                for (String lt : lessonTitles) reply.append("• ").append(lt).append("\n");
             }
             return reply.toString().trim();
         } catch (Exception e) {

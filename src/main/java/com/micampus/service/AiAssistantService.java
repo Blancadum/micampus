@@ -593,6 +593,9 @@ public class AiAssistantService {
                 fullPrompt.append(turn).append("\n");
             }
         }
+        if (cfg.isTelegramAllowActions()) {
+            fullPrompt.append("CAPACIDAD DE ACCIÓN: Tienes permiso para modificar entregas, fechas, notas y lecciones en la base de datos cuando el usuario te lo pida de forma concreta (nunca digas 'no tengo permisos de escritura').\n");
+        }
         fullPrompt.append("\nESTILO DE RESPUESTA: Directa, cercana y breve (máx. 6-8 líneas o viñetas cortas; sin preámbulos ni 'vamos a razonar paso a paso').\n");
         fullPrompt.append("\nMENSAJE ACTUAL DEL USUARIO:\n").append(question);
         return transformWithConfiguredAi("raw", fullPrompt.toString());
