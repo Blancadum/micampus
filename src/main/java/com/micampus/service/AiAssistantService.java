@@ -7,6 +7,7 @@ import com.micampus.model.CampusConfig;
 import com.micampus.model.Lesson;
 import com.micampus.model.TaskItem;
 import com.micampus.repository.CampusStore;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -27,6 +28,10 @@ public class AiAssistantService {
     private final CalendarAndCoachService calendarAndCoachService;
     private final BackupService backupService;
     private final ObjectMapper mapper = new ObjectMapper();
+    @Value("${ioc.tracker.url:}")
+    private String iocTrackerUrl = "";
+    @Value("${micampus.bridge.secret:}")
+    private String bridgeSecret = "";
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(15))
             .build();
@@ -616,6 +621,10 @@ public class AiAssistantService {
             fullPrompt.append("INSTRUCCIÓN EXTRA DEL USUARIO:\n").append(cfg.getTelegramBotPrompt().trim()).append("\n\n");
         }
         fullPrompt.append("CONTEXTO ACTUAL DEL CAMPUS:\n").append(context);
+        String liveIoc = fetchLiveIocTrackerContext(cfg);
+        if (!liveIoc.isBlank()) {
+            fullPrompt.append("\n").append(liveIoc).append("\n");
+        }
         if (recentHistory != null && !recentHistory.isEmpty()) {
             fullPrompt.append("\nHISTORIAL RECIENTE DEL CHAT:\n");
             for (String turn : recentHistory) {
@@ -629,6 +638,62 @@ public class AiAssistantService {
         fullPrompt.append("FORMATO VISUAL OBLIGATORIO: Cuando listes entregas, fechas, notas o lecciones, usa líneas compactas con este patrón: '**SIGLA** Tarea — 📅 fecha' (ej: '**DES** EAC3 — 📅 16 dic') o '**SIGLA** Tarea — 🏆 nota' (ej: '**INT** EAC2 — 🏆 10,00'). Usa emojis (📅, ⏰, 🏆, ✅, 📚) y viñetas cortas.\n");
         fullPrompt.append("\nMENSAJE ACTUAL DEL USUARIO:\n").append(question);
         return transformWithConfiguredAi("raw", fullPrompt.toString());
+    }
+
+    private String fetchLiveIocTrackerContext(CampusConfig cfg) {
+        if (isBlank(iocTrackerUrl) || isBlank(bridgeSecret)) return "";
+        try {
+            String email = cfg != null && cfg.getContactEmail() != null ? cfg.getContactEmail().trim() : "";
+            String username = cfg != null && cfg.getAuthUsername() != null ? cfg.getAuthUsername().trim() : "";
+            String body = mapper.writeValueAsString(Map.of("email", email, "username", username));
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(iocTrackerUrl.trim()))
+                    .timeout(Duration.ofSeconds(5))
+                    .header("Content-Type", "application/json")
+                    .header("X-Bridge-Secret", bridgeSecret.trim())
+                    .POST(HttpRequest.BodyPublishers.ofString(body))
+                    .build();
+            HttpResponse<String> res = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+            if (res.statusCode() < 200 || res.statusCode() >= 300) return "";
+            JsonNode root = mapper.readTree(res.body());
+            if (!"ok".equals(root.path("status").asText(""))) return "";
+
+            StringBuilder sb = new StringBuilder("DATOS EN VIVO DE IOC TRACKER (Moodle IOC):\n");
+            if (root.path("grades").isArray() && !root.path("grades").isEmpty()) {
+                sb.append("Notas provisionales (sobre 10, sin PAF):\n");
+                for (JsonNode g : root.path("grades")) {
+                    String avg = g.path("provisionalAvg").isNumber() ? g.path("provisionalAvg").asText() : "-";
+                    sb.append("- ").append(g.path("courseAbbr").asText("")).append(": ").append(avg);
+                    if (g.path("items").isArray() && !g.path("items").isEmpty()) {
+                        sb.append(" (");
+                        int idx = 0;
+                        for (JsonNode it : g.path("items")) {
+                            if (idx++ > 0) sb.append(", ");
+                            sb.append(it.path("name").asText("")).append("=").append(it.path("grade").asText(""));
+                        }
+                        sb.append(")");
+                    }
+                    sb.append("\n");
+                }
+            }
+            if (root.path("todos").isArray() && !root.path("todos").isEmpty()) {
+                sb.append("Entregas To-Do IOC:\n");
+                for (JsonNode t : root.path("todos")) {
+                    sb.append("- [").append(t.path("courseAbbr").asText("")).append("] ")
+                            .append(t.path("title").asText("")).append(" — ").append(t.path("dueDate").asText("")).append("\n");
+                }
+            }
+            if (root.path("news").isArray() && !root.path("news").isEmpty()) {
+                sb.append("Últimos avisos/foros IOC:\n");
+                for (JsonNode n : root.path("news")) {
+                    sb.append("- [").append(n.path("courseAbbr").asText("")).append("] ")
+                            .append(n.path("subject").asText("")).append(": ").append(n.path("message").asText("")).append("\n");
+                }
+            }
+            return sb.toString();
+        } catch (Exception ignored) {
+            return "";
+        }
     }
 
     private String resolveSoulMarkdown(CampusConfig cfg) {
