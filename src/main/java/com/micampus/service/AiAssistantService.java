@@ -662,8 +662,8 @@ public class AiAssistantService {
     private String callGemini(String apiKey, String preferredModel, IntensityProfile intensity, String prompt) throws IOException, InterruptedException {
         java.util.LinkedHashSet<String> candidates = new java.util.LinkedHashSet<>();
         if (!isBlank(preferredModel)) candidates.add(preferredModel.trim());
-        candidates.add("gemini-3-flash-preview");
         candidates.add("gemini-flash-lite-latest");
+        candidates.add("gemini-3-flash-preview");
         candidates.add("gemini-3.1-flash-lite");
         candidates.add("gemini-flash-latest");
         candidates.add("gemma-4-26b-a4b-it");
