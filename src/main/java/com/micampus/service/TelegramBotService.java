@@ -31,7 +31,6 @@ public class TelegramBotService {
     private final AiAssistantService aiAssistantService;
     private final AiAgentOrchestrator aiAgentOrchestrator;
     private final QuizService quizService;
-    private final MoodleIocService moodleIocService;
     private final ObjectMapper mapper = new ObjectMapper();
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
@@ -46,15 +45,13 @@ public class TelegramBotService {
             CalendarAndCoachService calendarAndCoachService,
             AiAssistantService aiAssistantService,
             AiAgentOrchestrator aiAgentOrchestrator,
-            QuizService quizService,
-            MoodleIocService moodleIocService) {
+            QuizService quizService) {
         this.store = store;
         this.authService = authService;
         this.calendarAndCoachService = calendarAndCoachService;
         this.aiAssistantService = aiAssistantService;
         this.aiAgentOrchestrator = aiAgentOrchestrator;
         this.quizService = quizService;
-        this.moodleIocService = moodleIocService;
     }
 
     private CampusConfig resolveBotConfig(com.micampus.model.CampusDatabase db, String ownerId) {
