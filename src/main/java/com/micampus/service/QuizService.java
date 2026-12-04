@@ -113,6 +113,17 @@ public class QuizService {
             int requestedCount,
             String ownerId
     ) throws IOException, InterruptedException {
+        return generateAndSaveQuizFromText(subjectId, title, contentText, requestedCount, "repaso", ownerId);
+    }
+
+    public GeneratedQuiz generateAndSaveQuizFromText(
+            String subjectId,
+            String title,
+            String contentText,
+            int requestedCount,
+            String mode,
+            String ownerId
+    ) throws IOException, InterruptedException {
         Subject subject = resolveSubject(subjectId);
         if (subject == null) {
             throw new IllegalArgumentException("Asignatura no encontrada.");
@@ -120,10 +131,111 @@ public class QuizService {
         if (contentText == null || contentText.isBlank()) {
             throw new IllegalArgumentException("No hay texto disponible para generar el cuestionario.");
         }
-        int count = Math.max(1, Math.min(requestedCount > 0 ? requestedCount : 6, 12));
-        String excerpt = contentText.length() > 14_000 ? contentText.substring(0, 14_000) : contentText;
+        int count = Math.max(1, Math.min(requestedCount > 0 ? requestedCount : 6, 15));
+        String excerpt = contentText.length() > 16_000 ? contentText.substring(0, 16_000) : contentText;
         String cleanTitle = (title != null && !title.isBlank()) ? title.trim() : "Quiz Solución";
-        return createAndSaveQuizFromExcerpt(subject, cleanTitle, cleanTitle, excerpt, count, "solution-web", "repaso", ownerId);
+        String cleanMode = (mode != null && !mode.isBlank()) ? mode.trim().toLowerCase(Locale.ROOT) : "repaso";
+        return createAndSaveQuizFromExcerpt(subject, cleanTitle, cleanTitle, excerpt, count, "biblioteca", cleanMode, ownerId);
+    }
+
+    public GeneratedQuiz enrichQuizWithContext(
+            String quizId,
+            String subjectId,
+            String contextText,
+            int requestedExtra,
+            String action,
+            String ownerId
+    ) throws IOException, InterruptedException {
+        GeneratedQuiz existing = store.read(db -> db.getQuizzes().stream()
+                .filter(q -> quizId.equals(q.getId()) && subjectId.equals(q.getSubjectId()))
+                .findFirst()
+                .orElse(null));
+        if (existing == null) {
+            throw new IllegalArgumentException("Cuestionario no encontrado.");
+        }
+        if (contextText == null || contextText.isBlank()) {
+            throw new IllegalArgumentException("Selecciona al menos una fuente con contenido para enriquecer.");
+        }
+        String excerpt = contextText.length() > 16_000 ? contextText.substring(0, 16_000) : contextText;
+        String cleanAction = (action != null ? action.trim().toLowerCase(Locale.ROOT) : "add");
+
+        if ("explain".equals(cleanAction)) {
+            List<GeneratedQuiz.QuestionItem> current = existing.getQuestions() != null ? existing.getQuestions() : List.of();
+            if (current.isEmpty()) {
+                throw new IllegalArgumentException("El cuestionario no tiene preguntas.");
+            }
+            String existingJson = mapper.writeValueAsString(current);
+            String prompt = """
+                    Enriquece el campo "explanation" de cada pregunta del siguiente JSON usando los detalles y citas del MATERIAL DE REFERENCIA.
+                    Mantén exactamente las mismas preguntas, opciones y "correctIndex", mejorando únicamente "explanation" en español (máximo 220 caracteres cada una).
+                    Devuelve ÚNICAMENTE el array JSON válido actualizado.
+
+                    PREGUNTAS ACTUALES:
+                    %s
+
+                    MATERIAL DE REFERENCIA:
+                    %s
+                    """.formatted(existingJson, excerpt);
+            String raw = aiAssistantService.transformWithConfiguredAiForOwner(ownerId, "raw", prompt);
+            List<GeneratedQuiz.QuestionItem> updated = parseQuestionsJson(raw);
+            if (updated.isEmpty()) {
+                throw new IOException("No se pudieron enriquecer las explicaciones.");
+            }
+            store.write(db -> {
+                for (GeneratedQuiz q : db.getQuizzes()) {
+                    if (quizId.equals(q.getId())) {
+                        q.setQuestions(updated);
+                        break;
+                    }
+                }
+            });
+            existing.setQuestions(updated);
+            return existing;
+        } else {
+            int extraCount = Math.max(1, Math.min(requestedExtra > 0 ? requestedExtra : 5, 10));
+            StringBuilder prevQuestions = new StringBuilder();
+            if (existing.getQuestions() != null) {
+                for (GeneratedQuiz.QuestionItem qi : existing.getQuestions()) {
+                    prevQuestions.append("- ").append(qi.getQuestion()).append("\n");
+                }
+            }
+            String prompt = """
+                    A partir del siguiente MATERIAL DE REFERENCIA, genera %d preguntas tipo test NUEVAS en español que complementen este cuestionario sin repetir las preguntas ya existentes.
+                    Devuelve ÚNICAMENTE un array JSON válido con el formato:
+                    [
+                      {
+                        "question": "Enunciado claro (máximo 220 caracteres)",
+                        "options": ["Opción A", "Opción B", "Opción C", "Opción D"],
+                        "correctIndex": 0,
+                        "explanation": "Explicación breve (máximo 180 caracteres)"
+                      }
+                    ]
+
+                    PREGUNTAS YA EXISTENTES (NO REPETIR):
+                    %s
+
+                    MATERIAL DE REFERENCIA:
+                    %s
+                    """.formatted(extraCount, prevQuestions, excerpt);
+            String raw = aiAssistantService.transformWithConfiguredAiForOwner(ownerId, "raw", prompt);
+            List<GeneratedQuiz.QuestionItem> added = parseQuestionsJson(raw);
+            if (added.isEmpty()) {
+                throw new IOException("La IA no devolvió preguntas nuevas válidas.");
+            }
+            List<GeneratedQuiz.QuestionItem> combined = new ArrayList<>();
+            if (existing.getQuestions() != null) combined.addAll(existing.getQuestions());
+            combined.addAll(added);
+            store.write(db -> {
+                for (GeneratedQuiz q : db.getQuizzes()) {
+                    if (quizId.equals(q.getId())) {
+                        q.setQuestions(combined);
+                        break;
+                    }
+                }
+            });
+            existing.setQuestions(combined);
+            return existing;
+        }
     }
 
     private GeneratedQuiz createAndSaveQuizFromExcerpt(
@@ -139,6 +251,8 @@ public class QuizService {
         String modeHint = switch ((mode != null ? mode : "").trim().toLowerCase(Locale.ROOT)) {
             case "examen", "dificil" -> "Enfoque de EXAMEN TÉCNICO exigente: preguntas de configuración, comandos exactos y casos límite.";
             case "practico", "casos" -> "Enfoque de CASOS PRÁCTICOS reales: escenarios de despliegue, errores frecuentes y resolución.";
+            case "trampa" -> "Enfoque de PREGUNTAS TRAMPA de examen: distractores muy plausibles y matices sutiles.";
+            case "fallos" -> "Enfoque de REFUERZO DE FALLOS: profundiza en los conceptos fallados para fijarlos bien.";
             default -> "Enfoque de REPASO RÁPIDO gamificado: conceptos clave claros y comparativas directas.";
         };
 

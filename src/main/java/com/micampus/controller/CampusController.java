@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.micampus.model.CampusConfig;
 import com.micampus.model.CampusDatabase;
 import com.micampus.model.GeneratedActivity;
+import com.micampus.model.GeneratedQuiz;
 import com.micampus.model.Lesson;
 import com.micampus.model.Subject;
 import com.micampus.model.SubjectGroup;
@@ -915,14 +916,144 @@ public class CampusController {
             String title = body != null && body.get("title") != null
                     ? String.valueOf(body.get("title"))
                     : "Quiz · Biblioteca";
+            String mode = body != null && body.get("mode") != null
+                    ? String.valueOf(body.get("mode"))
+                    : "repaso";
             int count = 8;
             if (body != null && body.get("count") instanceof Number n) {
                 count = n.intValue();
             }
-            return ResponseEntity.ok(quizService.generateAndSaveQuizFromText(subjectId, title, context, count, ownerId));
+            return ResponseEntity.ok(quizService.generateAndSaveQuizFromText(subjectId, title, context, count, mode, ownerId));
         } catch (Exception e) {
             return ResponseEntity.status(400).body(Map.of("error", e.getMessage() != null ? e.getMessage() : "No se pudo crear el cuestionario."));
         }
+    }
+
+    @PostMapping("/subjects/{subjectId}/notebook/quizzes/{quizId}/enrich")
+    public ResponseEntity<?> enrichSubjectNotebookQuiz(
+            @PathVariable String subjectId,
+            @PathVariable String quizId,
+            @RequestBody(required = false) Map<String, Object> body,
+            HttpServletRequest request) {
+        String ownerId = authService.resolveRequestOwnerId(request);
+        try {
+            String context = buildNotebookContext(
+                    ownerId,
+                    subjectId,
+                    toStringList(body != null ? body.get("uploadIds") : null),
+                    toStringList(body != null ? body.get("lessonIds") : null)
+            );
+            String action = body != null && body.get("action") != null
+                    ? String.valueOf(body.get("action"))
+                    : "add";
+            int count = 5;
+            if (body != null && body.get("count") instanceof Number n) {
+                count = n.intValue();
+            }
+            return ResponseEntity.ok(quizService.enrichQuizWithContext(quizId, subjectId, context, count, action, ownerId));
+        } catch (Exception e) {
+            return ResponseEntity.status(400).body(Map.of("error", e.getMessage() != null ? e.getMessage() : "No se pudo enriquecer el cuestionario."));
+        }
+    }
+
+    @PostMapping("/subjects/{subjectId}/notebook/review-missed")
+    public ResponseEntity<?> reviewMissedQuestions(
+            @PathVariable String subjectId,
+            @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        String ownerId = authService.resolveRequestOwnerId(request);
+        String type = body != null && body.get("type") != null
+                ? String.valueOf(body.get("type")).trim().toLowerCase(Locale.ROOT)
+                : "quiz";
+        String missedText = body != null && body.get("missedText") != null
+                ? String.valueOf(body.get("missedText")).trim()
+                : "";
+        if (missedText.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "No hay preguntas falladas para repasar."));
+        }
+        try {
+            if ("flashcards".equals(type)) {
+                String prompt = """
+                        El estudiante ha fallado estas preguntas. Crea entre 5 y 10 tarjetas de estudio (flashcards) en español para reforzar exactamente estos conceptos y evitar volver a fallarlos.
+                        Devuelve ÚNICAMENTE un array JSON válido:
+                        [
+                          {
+                            "front": "Concepto o pregunta clave a reforzar",
+                            "back": "Explicación clara y regla para recordarlo"
+                          }
+                        ]
+
+                        PREGUNTAS FALLADAS:
+                        %s
+                        """.formatted(missedText);
+                String raw = aiAssistantService.transformWithConfiguredAiForOwner(ownerId, "raw", prompt);
+                int start = raw.indexOf('[');
+                int end = raw.lastIndexOf(']');
+                if (start < 0 || end <= start) {
+                    throw new IOException("No se pudieron generar flashcards de repaso.");
+                }
+                String jsonPart = raw.substring(start, end + 1);
+                List<Map<String, Object>> cards = objectMapper.readValue(jsonPart, new TypeReference<>() {});
+                GeneratedActivity activity = new GeneratedActivity();
+                activity.setId(UUID.randomUUID().toString().substring(0, 8));
+                activity.setSubjectId(subjectId);
+                activity.setOwnerId(ownerId);
+                activity.setUploadId("notebook");
+                activity.setType("flashcards");
+                activity.setTitle("Repaso de fallos · Flashcards");
+                activity.setPrompt("Repaso de preguntas falladas");
+                activity.setContent(jsonPart);
+                activity.setCreatedAt(java.time.LocalDateTime.now().withNano(0).toString());
+                store.write(db -> db.getGeneratedActivities().add(0, activity));
+                return ResponseEntity.ok(Map.of("activity", activity, "cards", cards));
+            } else {
+                String title = body != null && body.get("title") != null
+                        ? String.valueOf(body.get("title"))
+                        : "Quiz · Repaso de fallos";
+                return ResponseEntity.ok(quizService.generateAndSaveQuizFromText(subjectId, title, missedText, 6, "fallos", ownerId));
+            }
+        } catch (Exception e) {
+            return ResponseEntity.status(400).body(Map.of("error", e.getMessage() != null ? e.getMessage() : "No se pudo generar el repaso de fallos."));
+        }
+    }
+
+    @GetMapping("/quizzes/{id}/pdf")
+    public ResponseEntity<byte[]> exportQuizPdf(
+            @PathVariable String id,
+            @RequestParam(value = "solutions", defaultValue = "true") boolean solutions,
+            HttpServletRequest request) throws IOException {
+        String ownerId = authService.resolveRequestOwnerId(request);
+        GeneratedQuiz quiz = store.read(db -> db.getQuizzes().stream()
+                .filter(q -> id.equals(q.getId()) && authService.matchesOwner(q.getOwnerId(), ownerId))
+                .findFirst()
+                .orElse(null));
+        if (quiz == null) {
+            return ResponseEntity.notFound().build();
+        }
+        byte[] pdf = pdfExportService.exportQuizPdf(quiz, solutions);
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"quiz-" + id + ".pdf\"")
+                .body(pdf);
+    }
+
+    @GetMapping("/generated-activities/{id}/pdf")
+    public ResponseEntity<byte[]> exportGeneratedActivityPdf(
+            @PathVariable String id,
+            HttpServletRequest request) throws IOException {
+        String ownerId = authService.resolveRequestOwnerId(request);
+        GeneratedActivity activity = store.read(db -> db.getGeneratedActivities().stream()
+                .filter(a -> id.equals(a.getId()) && authService.matchesOwner(a.getOwnerId(), ownerId))
+                .findFirst()
+                .orElse(null));
+        if (activity == null) {
+            return ResponseEntity.notFound().build();
+        }
+        byte[] pdf = pdfExportService.exportActivityPdf(activity);
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"estudio-" + id + ".pdf\"")
+                .body(pdf);
     }
 
     // --- HEALTH CHECK (Cloud / Keep-alive) ---

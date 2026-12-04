@@ -2,6 +2,8 @@ package com.micampus.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.micampus.model.GeneratedActivity;
+import com.micampus.model.GeneratedQuiz;
 import com.micampus.model.Lesson;
 import com.micampus.model.Subject;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -1233,6 +1235,98 @@ public class PdfExportService {
                 }
             }
             y -= (boxH + 10f);
+        }
+    }
+
+    public byte[] exportQuizPdf(GeneratedQuiz quiz, boolean includeSolutions) throws IOException {
+        try (PDDocument doc = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Color accentColor = new Color(124, 58, 237);
+            Cursor cursor = new Cursor(doc, accentColor);
+            cursor.newPage();
+
+            String title = safeText(quiz.getTitle() != null ? quiz.getTitle() : "Cuestionario");
+            String subtitle = includeSolutions
+                    ? "Edicion con respuestas y explicaciones"
+                    : "Edicion de examen (sin respuestas)";
+            List<GeneratedQuiz.QuestionItem> questions = quiz.getQuestions() != null ? quiz.getQuestions() : List.of();
+            cursor.drawAccentBanner(title, subtitle, questions.size(), accentColor);
+
+            for (int i = 0; i < questions.size(); i++) {
+                GeneratedQuiz.QuestionItem q = questions.get(i);
+                cursor.ensureSpace(70f);
+                cursor.writeWrapped((i + 1) + ". " + safeText(q.getQuestion()), FONT_BOLD, 11f, COLOR_TEXT, 0f, 15f);
+                cursor.addSpace(3f);
+
+                List<String> opts = q.getOptions() != null ? q.getOptions() : List.of();
+                for (int j = 0; j < opts.size(); j++) {
+                    char letter = (char) ('a' + j);
+                    boolean isCorrect = includeSolutions && j == q.getCorrectIndex();
+                    String prefix = isCorrect ? "[CORRECTA] " : "";
+                    cursor.writeWrapped(
+                            "   " + letter + ") " + prefix + safeText(opts.get(j)),
+                            isCorrect ? FONT_BOLD : FONT_REGULAR,
+                            10f,
+                            isCorrect ? new Color(21, 128, 61) : COLOR_TEXT,
+                            8f,
+                            14f
+                    );
+                }
+                if (includeSolutions && q.getExplanation() != null && !q.getExplanation().isBlank()) {
+                    cursor.addSpace(2f);
+                    cursor.writeWrapped(
+                            "Explicacion: " + safeText(q.getExplanation()),
+                            FONT_OBLIQUE,
+                            9.5f,
+                            COLOR_MUTED,
+                            10f,
+                            13f
+                    );
+                }
+                cursor.addSpace(10f);
+            }
+            doc.save(out);
+            return out.toByteArray();
+        }
+    }
+
+    public byte[] exportActivityPdf(GeneratedActivity activity) throws IOException {
+        try (PDDocument doc = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Color accentColor = new Color(37, 99, 235);
+            Cursor cursor = new Cursor(doc, accentColor);
+            cursor.newPage();
+
+            String title = safeText(activity.getTitle() != null ? activity.getTitle() : "Material generado");
+            String subtitle = safeText(activity.getType() != null ? activity.getType().toUpperCase(Locale.ROOT) : "ESTUDIO");
+            cursor.drawAccentBanner(title, subtitle, 1, accentColor);
+
+            String content = activity.getContent() != null ? activity.getContent() : "";
+            if ("flashcards".equalsIgnoreCase(activity.getType())) {
+                int start = content.indexOf('[');
+                int end = content.lastIndexOf(']');
+                if (start >= 0 && end > start) {
+                    try {
+                        List<Map<String, Object>> cards = new ObjectMapper().readValue(
+                                content.substring(start, end + 1),
+                                new TypeReference<>() {}
+                        );
+                        for (int i = 0; i < cards.size(); i++) {
+                            Map<String, Object> c = cards.get(i);
+                            String front = safeText(String.valueOf(c.getOrDefault("front", "")));
+                            String back = safeText(String.valueOf(c.getOrDefault("back", "")));
+                            cursor.ensureSpace(55f);
+                            cursor.writeWrapped("Tarjeta " + (i + 1) + ": " + front, FONT_BOLD, 10.5f, COLOR_TEXT, 0f, 14f);
+                            cursor.writeWrapped("Respuesta: " + back, FONT_REGULAR, 10f, new Color(21, 128, 61), 8f, 14f);
+                            cursor.addSpace(8f);
+                        }
+                        doc.save(out);
+                        return out.toByteArray();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+            renderMarkdown(cursor, content, title, "");
+            doc.save(out);
+            return out.toByteArray();
         }
     }
 }

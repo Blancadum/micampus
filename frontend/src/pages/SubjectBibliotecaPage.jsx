@@ -27,6 +27,12 @@ export default function SubjectBibliotecaPage() {
   const [error, setError] = useState('');
   const [activeStudio, setActiveStudio] = useState(null);
   const [quizNotice, setQuizNotice] = useState(null);
+  const [quizCount, setQuizCount] = useState(8);
+  const [quizMode, setQuizMode] = useState('repaso');
+  const [enrichBusyId, setEnrichBusyId] = useState('');
+  const [activeQuizId, setActiveQuizId] = useState(null);
+  const [quizAnswers, setQuizAnswers] = useState({});
+  const [missedReviewBusy, setMissedReviewBusy] = useState(false);
   const chatEndRef = useRef(null);
 
   const loadCampus = async () => {
@@ -179,7 +185,8 @@ export default function SubjectBibliotecaPage() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             title: `Quiz Biblioteca · ${subject.code || subject.title}`,
-            count: 8,
+            count: quizCount,
+            mode: quizMode,
             uploadIds: selectedUploadIds,
             lessonIds: selectedLessonIds,
           }),
@@ -236,6 +243,82 @@ export default function SubjectBibliotecaPage() {
       setChatMessages((prev) => [...prev, { role: 'assistant', content: `⚠️ ${e.message}`, isError: true }]);
     } finally {
       setAiBusy(false);
+    }
+  };
+
+  const handleEnrichQuiz = async (quizId, action) => {
+    if (!subject || enrichBusyId) return;
+    setEnrichBusyId(`${quizId}-${action}`);
+    setError('');
+    try {
+      const res = await fetch(`/api/subjects/${subject.id}/notebook/quizzes/${quizId}/enrich`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action,
+          count: 5,
+          uploadIds: selectedUploadIds,
+          lessonIds: selectedLessonIds,
+        }),
+      });
+      const data = await parseJsonSafe(res);
+      if (!res.ok) {
+        setError(data.error || 'No se pudo enriquecer el cuestionario.');
+      } else {
+        setQuizNotice(data);
+        await loadCampus();
+      }
+    } catch (e) {
+      setError(`Error enriqueciendo cuestionario: ${e.message}`);
+    } finally {
+      setEnrichBusyId('');
+    }
+  };
+
+  const handleReviewMissed = async (quiz, type) => {
+    if (!subject || missedReviewBusy || !quiz?.questions) return;
+    const missed = quiz.questions.filter((q, idx) => {
+      const chosen = quizAnswers[`${quiz.id}-${idx}`];
+      return chosen !== undefined && chosen !== q.correctIndex;
+    });
+    if (missed.length === 0) return;
+
+    const missedText = missed
+      .map((q, i) => `${i + 1}. ${q.question}\nRespuesta correcta: ${q.options?.[q.correctIndex] || ''}\nExplicación: ${q.explanation || ''}`)
+      .join('\n\n');
+
+    setMissedReviewBusy(true);
+    setError('');
+    try {
+      const res = await fetch(`/api/subjects/${subject.id}/notebook/review-missed`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type,
+          title: `Repaso fallos · ${quiz.title}`,
+          missedText,
+        }),
+      });
+      const data = await parseJsonSafe(res);
+      if (!res.ok) {
+        setError(data.error || 'No se pudo generar el repaso de fallos.');
+      } else {
+        await loadCampus();
+        if (type === 'flashcards') {
+          setActiveStudio({
+            type: 'flashcards',
+            title: data.activity?.title || 'Repaso de fallos · Flashcards',
+            cards: data.cards || parseFlashcards(data.activity?.content || ''),
+          });
+        } else {
+          setQuizNotice(data);
+          setActiveQuizId(data.id);
+        }
+      }
+    } catch (e) {
+      setError(`Error creando repaso de fallos: ${e.message}`);
+    } finally {
+      setMissedReviewBusy(false);
     }
   };
 
@@ -643,6 +726,36 @@ export default function SubjectBibliotecaPage() {
             </button>
           </div>
 
+          <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            <select
+              value={quizCount}
+              onChange={(e) => setQuizCount(Number(e.target.value))}
+              style={{
+                flex: 1, padding: '0.35rem 0.5rem', borderRadius: '8px',
+                border: '1px solid var(--border-subtle)', background: 'var(--bg-page)',
+                color: 'var(--text-title)', fontSize: '0.76rem', fontWeight: 600
+              }}
+            >
+              <option value={5}>5 preguntas</option>
+              <option value={8}>8 preguntas</option>
+              <option value={12}>12 preguntas</option>
+            </select>
+            <select
+              value={quizMode}
+              onChange={(e) => setQuizMode(e.target.value)}
+              style={{
+                flex: 1, padding: '0.35rem 0.5rem', borderRadius: '8px',
+                border: '1px solid var(--border-subtle)', background: 'var(--bg-page)',
+                color: 'var(--text-title)', fontSize: '0.76rem', fontWeight: 600
+              }}
+            >
+              <option value="repaso">Repaso rápido</option>
+              <option value="examen">Examen exigente</option>
+              <option value="practico">Casos prácticos</option>
+              <option value="trampa">Preguntas trampa</option>
+            </select>
+          </div>
+
           <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginTop: '0.25rem' }}>
             Notas y recursos guardados ({activities.length})
           </div>
@@ -655,34 +768,263 @@ export default function SubjectBibliotecaPage() {
               {activities.map((act) => {
                 const cards = act.type === 'flashcards' ? parseFlashcards(act.content) : [];
                 return (
-                  <button
+                  <div
                     key={act.id}
-                    type="button"
-                    onClick={() => setActiveStudio(
-                      cards.length > 0
-                        ? { type: 'flashcards', title: act.title, cards }
-                        : { type: 'resumen', title: act.title, content: act.content }
-                    )}
                     style={{
-                      textAlign: 'left', padding: '0.55rem 0.7rem', borderRadius: '10px',
-                      border: '1px solid var(--border-subtle)', background: 'var(--bg-page)',
-                      color: 'var(--text-title)', cursor: 'pointer',
-                      display: 'flex', flexDirection: 'column', gap: '0.15rem'
+                      display: 'flex', alignItems: 'center', gap: '0.35rem',
+                      padding: '0.45rem 0.6rem', borderRadius: '10px',
+                      border: '1px solid var(--border-subtle)', background: 'var(--bg-page)'
                     }}
                   >
-                    <span style={{ fontSize: '0.82rem', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {cards.length > 0 ? '🃏' : '📄'} {act.title}
-                    </span>
-                    <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                      {cards.length > 0 ? `${cards.length} tarjetas` : (act.createdAt?.replace('T', ' ') || '')}
-                    </span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveStudio(
+                        cards.length > 0
+                          ? { type: 'flashcards', title: act.title, cards }
+                          : { type: 'resumen', title: act.title, content: act.content }
+                      )}
+                      style={{
+                        flex: 1, minWidth: 0, textAlign: 'left', border: 'none', background: 'transparent',
+                        color: 'var(--text-title)', cursor: 'pointer', padding: 0,
+                        display: 'flex', flexDirection: 'column', gap: '0.1rem'
+                      }}
+                    >
+                      <span style={{ fontSize: '0.8rem', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {cards.length > 0 ? '🃏' : '📄'} {act.title}
+                      </span>
+                      <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                        {cards.length > 0 ? `${cards.length} tarjetas` : (act.createdAt?.replace('T', ' ') || '')}
+                      </span>
+                    </button>
+                    <a
+                      href={`/api/generated-activities/${act.id}/pdf`}
+                      target="_blank"
+                      rel="noreferrer"
+                      title="Exportar a PDF"
+                      style={{
+                        padding: '0.28rem 0.5rem', borderRadius: '7px',
+                        border: '1px solid var(--border-subtle)', background: 'var(--bg-card)',
+                        color: 'var(--text-title)', fontSize: '0.72rem', fontWeight: 700, textDecoration: 'none',
+                        flexShrink: 0
+                      }}
+                    >
+                      📄 PDF
+                    </a>
+                  </div>
                 );
               })}
             </div>
           )}
         </aside>
       </div>
+
+      {/* Landing de Cuestionarios personalizables, enriquecimiento y PDF */}
+      <section style={{
+        background: 'var(--bg-card)', border: '1px solid var(--border-subtle)',
+        borderRadius: '16px', padding: '1.25rem 1.35rem',
+        display: 'flex', flexDirection: 'column', gap: '0.9rem'
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+          <div>
+            <h2 style={{ margin: 0, fontSize: '1.12rem', color: 'var(--text-title)' }}>
+              🧠 Cuestionarios de la Asignatura ({quizzes.length})
+            </h2>
+            <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+              Practica aquí mismo, enriquécelos con las fuentes marcadas arriba o expórtalos a PDF (modo examen o con soluciones).
+            </div>
+          </div>
+        </div>
+
+        {quizzes.length === 0 ? (
+          <div style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
+            Aún no hay cuestionarios. Usa <strong>🧠 Cuestionario</strong> en el Studio de arriba para crear uno personalizado.
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            {quizzes.map((q) => {
+              const isOpen = activeQuizId === q.id;
+              const questions = q.questions || [];
+              const missedCount = questions.filter((item, idx) => {
+                const chosen = quizAnswers[`${q.id}-${idx}`];
+                return chosen !== undefined && chosen !== item.correctIndex;
+              }).length;
+
+              return (
+                <div
+                  key={q.id}
+                  style={{
+                    border: '1px solid var(--border-subtle)', borderRadius: '14px',
+                    background: 'var(--bg-page)', padding: '0.95rem 1.1rem',
+                    display: 'flex', flexDirection: 'column', gap: '0.75rem'
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem' }}>
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: '0.96rem', color: 'var(--text-title)' }}>
+                        {q.title}
+                      </div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+                        {questions.length} preguntas · {q.createdAt?.replace('T', ' ') || ''}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        onClick={() => setActiveQuizId(isOpen ? null : q.id)}
+                        style={{
+                          padding: '0.4rem 0.78rem', borderRadius: '9px', border: 'none',
+                          background: isOpen ? '#1e293b' : accent, color: '#fff',
+                          fontWeight: 700, fontSize: '0.79rem', cursor: 'pointer'
+                        }}
+                      >
+                        {isOpen ? '🔽 Cerrar' : '▶ Practicar'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(enrichBusyId)}
+                        onClick={() => handleEnrichQuiz(q.id, 'add')}
+                        style={{
+                          padding: '0.4rem 0.75rem', borderRadius: '9px',
+                          border: '1px solid rgba(124, 58, 237, 0.35)', background: 'rgba(124, 58, 237, 0.08)',
+                          color: '#6d28d9', fontWeight: 700, fontSize: '0.79rem', cursor: 'pointer'
+                        }}
+                      >
+                        {enrichBusyId === `${q.id}-add` ? '⏳ Añadiendo...' : '✨ +5 preguntas'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(enrichBusyId)}
+                        onClick={() => handleEnrichQuiz(q.id, 'explain')}
+                        style={{
+                          padding: '0.4rem 0.75rem', borderRadius: '9px',
+                          border: '1px solid rgba(5, 150, 105, 0.35)', background: 'rgba(5, 150, 105, 0.08)',
+                          color: '#047857', fontWeight: 700, fontSize: '0.79rem', cursor: 'pointer'
+                        }}
+                      >
+                        {enrichBusyId === `${q.id}-explain` ? '⏳ Enriqueciendo...' : '💡 Enriquecer'}
+                      </button>
+                      <a
+                        href={`/api/quizzes/${q.id}/pdf?solutions=false`}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{
+                          padding: '0.4rem 0.7rem', borderRadius: '9px',
+                          border: '1px solid var(--border-subtle)', background: 'var(--bg-card)',
+                          color: 'var(--text-title)', fontWeight: 700, fontSize: '0.78rem', textDecoration: 'none'
+                        }}
+                      >
+                        📄 PDF Examen
+                      </a>
+                      <a
+                        href={`/api/quizzes/${q.id}/pdf?solutions=true`}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{
+                          padding: '0.4rem 0.7rem', borderRadius: '9px',
+                          border: '1px solid var(--border-subtle)', background: 'var(--bg-card)',
+                          color: 'var(--text-title)', fontWeight: 700, fontSize: '0.78rem', textDecoration: 'none'
+                        }}
+                      >
+                        ✅ PDF Soluciones
+                      </a>
+                    </div>
+                  </div>
+
+                  {isOpen && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', borderTop: '1px solid var(--border-subtle)', paddingTop: '0.75rem' }}>
+                      {questions.map((item, idx) => {
+                        const key = `${q.id}-${idx}`;
+                        const chosen = quizAnswers[key];
+                        const answered = chosen !== undefined;
+                        return (
+                          <div key={idx} style={{ background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', borderRadius: '12px', padding: '0.85rem 1rem' }}>
+                            <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-title)', marginBottom: '0.5rem' }}>
+                              {idx + 1}. {item.question}
+                            </div>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                              {(item.options || []).map((opt, optIdx) => {
+                                const isChosen = chosen === optIdx;
+                                const isCorrect = optIdx === item.correctIndex;
+                                let bg = 'var(--bg-page)';
+                                let border = '1px solid var(--border-subtle)';
+                                if (answered) {
+                                  if (isCorrect) {
+                                    bg = 'rgba(22, 163, 74, 0.12)';
+                                    border = '1px solid #16a34a';
+                                  } else if (isChosen) {
+                                    bg = 'rgba(239, 68, 68, 0.12)';
+                                    border = '1px solid #dc2626';
+                                  }
+                                }
+                                return (
+                                  <button
+                                    key={optIdx}
+                                    type="button"
+                                    onClick={() => setQuizAnswers((prev) => ({ ...prev, [key]: optIdx }))}
+                                    style={{
+                                      textAlign: 'left', padding: '0.48rem 0.75rem', borderRadius: '9px',
+                                      border, background: bg, color: 'var(--text-title)',
+                                      fontSize: '0.85rem', cursor: 'pointer', fontWeight: isChosen ? 700 : 500
+                                    }}
+                                  >
+                                    {String.fromCharCode(97 + optIdx)}) {opt}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            {answered && item.explanation && (
+                              <div style={{ marginTop: '0.5rem', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                                💡 {item.explanation}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+
+                      {missedCount > 0 && (
+                        <div style={{
+                          padding: '0.75rem 1rem', borderRadius: '12px',
+                          background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.35)',
+                          display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem'
+                        }}>
+                          <span style={{ fontSize: '0.86rem', fontWeight: 700, color: '#b45309' }}>
+                            ⚠️ Tienes {missedCount} pregunta{missedCount > 1 ? 's' : ''} fallada{missedCount > 1 ? 's' : ''}.
+                          </span>
+                          <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              disabled={missedReviewBusy}
+                              onClick={() => handleReviewMissed(q, 'quiz')}
+                              style={{
+                                padding: '0.4rem 0.78rem', borderRadius: '8px', border: 'none',
+                                background: '#d97706', color: '#fff', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer'
+                              }}
+                            >
+                              {missedReviewBusy ? '⏳ Creando...' : '🎯 Mini-Quiz de fallos'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={missedReviewBusy}
+                              onClick={() => handleReviewMissed(q, 'flashcards')}
+                              style={{
+                                padding: '0.4rem 0.78rem', borderRadius: '8px', border: 'none',
+                                background: '#7c3aed', color: '#fff', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer'
+                              }}
+                            >
+                              {missedReviewBusy ? '⏳ Creando...' : '🃏 Flashcards de fallos'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {activeStudio && (
         <div
