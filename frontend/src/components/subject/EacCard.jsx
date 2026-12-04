@@ -11,6 +11,7 @@ export default function EacCard({
   matchedEac,
   uploads,
   subjectId,
+  subjectSlug,
   accent,
   uploadingTaskId,
   setUploadingTaskId,
@@ -247,22 +248,28 @@ export default function EacCard({
                 👁️ Ver mi entrega
               </a>
             )}
-            {mySolutionUrl && (
-              <Link
-                to={`/solucion/${subjectId}/${solutionUploads[0].id}?title=${encodeURIComponent((task.title || '').replace(/\s*\([^)]*%\s*AC\)/gi, '').trim())}`}
-                title={`Abrir solución en versión web + IA (${solutionUploads[0].originalName})`}
-                style={{
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem',
-                  width: '100%', boxSizing: 'border-box', textAlign: 'center',
-                  padding: '0.48rem 0.55rem', borderRadius: '8px',
-                  border: '1px solid rgba(139, 92, 246, 0.35)', background: 'rgba(139, 92, 246, 0.08)',
-                  color: '#6d28d9', fontWeight: 700, fontSize: '0.8rem', textDecoration: 'none',
-                  whiteSpace: 'nowrap'
-                }}
-              >
-                ✨ Ver solución web
-              </Link>
-            )}
+            {mySolutionUrl && (() => {
+              const cleanTitle = (task.title || '').replace(/\s*\([^)]*%\s*AC\)/gi, '').trim();
+              const cleanSubjectSlug = toFolderSlug(subjectSlug || subjectId);
+              const cleanSolutionSlug = toFolderSlug(cleanTitle || solutionUploads[0].originalName || solutionUploads[0].id);
+              return (
+                <Link
+                  to={`/solucion/${cleanSubjectSlug}/${cleanSolutionSlug}`}
+                  state={{ subjectId, uploadId: solutionUploads[0].id, title: cleanTitle }}
+                  title={`Abrir solución en versión web + IA (${solutionUploads[0].originalName})`}
+                  style={{
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem',
+                    width: '100%', boxSizing: 'border-box', textAlign: 'center',
+                    padding: '0.48rem 0.55rem', borderRadius: '8px',
+                    border: '1px solid rgba(139, 92, 246, 0.35)', background: 'rgba(139, 92, 246, 0.08)',
+                    color: '#6d28d9', fontWeight: 700, fontSize: '0.8rem', textDecoration: 'none',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  ✨ Ver solución web
+                </Link>
+              );
+            })()}
           </div>
         )}
 

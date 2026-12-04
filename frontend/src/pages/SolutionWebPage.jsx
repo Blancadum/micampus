@@ -1,17 +1,30 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+
+const toSlug = (s) => (s || '')
+  .toLowerCase()
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .replace(/[^a-z0-9]+/g, '-')
+  .replace(/^-+|-+$/g, '');
 
 /**
  * Página dedicada para visualizar la solución PDF convertida a web,
  * convertirla en cuestionario interactivo y trabajar sobre ella con la IA.
  */
 export default function SolutionWebPage() {
-  const { subjectId, uploadId } = useParams();
+  const { subjectSlug, solutionSlug } = useParams();
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
-  const taskTitle = searchParams.get('title') || 'Solución';
+
+  const [subjectId, setSubjectId] = useState(location.state?.subjectId || '');
+  const [uploadId, setUploadId] = useState(location.state?.uploadId || '');
+  const [taskTitle, setTaskTitle] = useState(
+    location.state?.title || searchParams.get('title') || 'Solución'
+  );
 
   const [loading, setLoading] = useState(false);
   const [fileTitle, setFileTitle] = useState('');
@@ -35,13 +48,13 @@ export default function SolutionWebPage() {
     }
   };
 
-  const loadWebSolution = async (refresh = false) => {
-    if (!subjectId || !uploadId) return;
+  const loadWebSolution = async (refresh = false, sId = subjectId, uId = uploadId) => {
+    if (!sId || !uId) return;
     setLoading(true);
     setError('');
     try {
       const res = await fetch(
-        `/api/uploads/${subjectId}/${uploadId}/web-solution${refresh ? '?refresh=true' : ''}`,
+        `/api/uploads/${sId}/${uId}/web-solution${refresh ? '?refresh=true' : ''}`,
         { method: 'POST' }
       );
       const data = await parseJsonSafe(res);
@@ -59,18 +72,79 @@ export default function SolutionWebPage() {
   };
 
   useEffect(() => {
-    loadWebSolution(false);
+    let active = true;
+    const stateSId = location.state?.subjectId || '';
+    const stateUId = location.state?.uploadId || '';
+
     fetch('/api/campus')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        const found = data?.uploads?.find((u) => u.id === uploadId);
-        if (found) {
-          setStoredName(found.storedName || '');
-          if (!fileTitle) setFileTitle(found.originalName || '');
+        if (!active || !data) return;
+        const subjects = data.subjects || [];
+        const uploads = data.uploads || [];
+        const tasks = data.tasks || [];
+
+        const matchedSubject = subjects.find((s) =>
+          s.id === (stateSId || subjectSlug) ||
+          toSlug(s.slug) === subjectSlug ||
+          toSlug(s.code) === subjectSlug ||
+          toSlug(s.title) === subjectSlug
+        );
+        const resolvedSId = stateSId || matchedSubject?.id || subjectSlug;
+
+        let matchedUpload = stateUId
+          ? uploads.find((u) => u.id === stateUId)
+          : uploads.find((u) => u.subjectId === resolvedSId && u.id === solutionSlug);
+
+        let matchedTaskTitle = '';
+        if (!matchedUpload) {
+          const subjectTasks = tasks.filter((t) => t.subjectId === resolvedSId);
+          const matchedTask = subjectTasks.find((t) => {
+            const clean = (t.title || '').replace(/\s*\([^)]*%\s*AC\)/gi, '').trim();
+            return toSlug(clean) === solutionSlug;
+          });
+          if (matchedTask) {
+            matchedTaskTitle = (matchedTask.title || '').replace(/\s*\([^)]*%\s*AC\)/gi, '').trim();
+            const eacMatch = matchedTaskTitle.match(/\b(EAC\s*\d+)\b/i);
+            const eacSlug = eacMatch ? toSlug(eacMatch[1]) : '';
+            matchedUpload = uploads.find((u) => {
+              if (u.subjectId !== resolvedSId) return false;
+              const fSlug = toSlug(u.folder);
+              return fSlug.endsWith('-solucion') && (
+                (eacSlug && fSlug === `${eacSlug}-solucion`) ||
+                fSlug === `${solutionSlug}-solucion`
+              );
+            });
+          }
         }
+
+        if (!matchedUpload) {
+          matchedUpload = uploads.find((u) =>
+            u.subjectId === resolvedSId &&
+            (toSlug(u.originalName) === solutionSlug || toSlug(u.folder) === `${solutionSlug}-solucion`)
+          );
+        }
+
+        const resolvedUId = stateUId || matchedUpload?.id || solutionSlug;
+        setSubjectId(resolvedSId);
+        setUploadId(resolvedUId);
+        if (matchedTaskTitle && !location.state?.title && !searchParams.get('title')) {
+          setTaskTitle(matchedTaskTitle);
+        }
+        if (matchedUpload) {
+          setStoredName(matchedUpload.storedName || '');
+          setFileTitle((prev) => prev || matchedUpload.originalName || '');
+        }
+        loadWebSolution(false, resolvedSId, resolvedUId);
       })
-      .catch(() => {});
-  }, [subjectId, uploadId]);
+      .catch(() => {
+        if (active && stateSId && stateUId) {
+          loadWebSolution(false, stateSId, stateUId);
+        }
+      });
+
+    return () => { active = false; };
+  }, [subjectSlug, solutionSlug]);
 
   const handleToQuiz = async () => {
     setQuizBusy(true);

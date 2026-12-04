@@ -48,6 +48,7 @@ export default function SubjectActivitiesView({
               matchedEac={matchEacForTask(t, gestionData?.eacs || [])}
               uploads={uploads}
               subjectId={subject.id}
+              subjectSlug={subject.slug || subject.code || subject.title || subject.id}
               accent={accent}
               uploadingTaskId={uploadingTaskId}
               setUploadingTaskId={setUploadingTaskId}

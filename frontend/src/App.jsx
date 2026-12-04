@@ -114,7 +114,7 @@ function AppContent() {
           <Route path="/scripts" element={<ScriptsCenterPage />} />
           <Route path="/radar" element={<CalendarRadarPage />} />
           <Route path="/configuracion" element={<SettingsPage />} />
-          <Route path="/solucion/:subjectId/:uploadId" element={<SolutionWebPage />} />
+          <Route path="/solucion/:subjectSlug/:solutionSlug" element={<SolutionWebPage />} />
           <Route path="/asignatura/:id" element={<DynamicSubjectPage />} />
           <Route path="/ioc/despliegue" element={<DynamicSubjectPage />} />
           <Route path="/ioc/entornos" element={<DynamicSubjectPage />} />
