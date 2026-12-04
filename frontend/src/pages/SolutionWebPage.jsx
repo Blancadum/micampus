@@ -191,6 +191,16 @@ export default function SolutionWebPage() {
         </div>
       )}
 
+      {quizBusy && (
+        <div style={{
+          padding: '0.85rem 1rem', borderRadius: '12px',
+          background: 'rgba(124, 58, 237, 0.1)', border: '1px solid rgba(124, 58, 237, 0.28)',
+          color: '#5b21b6', fontSize: '0.9rem', fontWeight: 600
+        }}>
+          ⏳ Ok, procesando petición para crear el cuestionario...
+        </div>
+      )}
+
       {quizResult && (
         <div style={{
           padding: '0.85rem 1rem', borderRadius: '12px',
@@ -321,6 +331,15 @@ export default function SolutionWebPage() {
               {aiBusy ? '⏳...' : 'Enviar'}
             </button>
           </form>
+          {aiBusy && (
+            <div style={{
+              padding: '0.75rem 1rem', borderRadius: '10px',
+              background: 'rgba(37, 99, 235, 0.08)', border: '1px solid rgba(37, 99, 235, 0.25)',
+              color: '#1d4ed8', fontSize: '0.88rem', fontWeight: 600
+            }}>
+              ⏳ Ok, procesando petición...
+            </div>
+          )}
           {aiAnswer && (
             <div style={{
               padding: '1rem 1.15rem', borderRadius: '12px',
