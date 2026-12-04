@@ -139,6 +139,10 @@ public class BackupService {
     }
 
     public Resource loadUploadedFile(String subjectId, String storedName) throws IOException {
+        if (storedName == null || storedName.isBlank()
+                || storedName.contains("..") || storedName.contains("/") || storedName.contains("\\")) {
+            throw new IOException("Nombre de archivo inválido");
+        }
         String subjectFolder = resolveSubjectFolderName(subjectId);
         List<Path> candidates = new java.util.ArrayList<>();
         for (String sub : List.of("tutor", "temario", "calendario", "entregas", "otros")) {
@@ -150,6 +154,22 @@ public class BackupService {
         for (Path file : candidates) {
             if (file.startsWith(store.getUploadsDir()) && Files.exists(file)) {
                 return new UrlResource(file.toUri());
+            }
+        }
+        for (Path base : List.of(
+                store.getUploadsDir().resolve(subjectFolder).normalize(),
+                store.getUploadsDir().resolve(subjectId).normalize())) {
+            if (base.startsWith(store.getUploadsDir()) && Files.isDirectory(base)) {
+                try (var stream = Files.walk(base, 3)) {
+                    Path found = stream
+                            .filter(Files::isRegularFile)
+                            .filter(p -> p.getFileName().toString().equals(storedName))
+                            .findFirst()
+                            .orElse(null);
+                    if (found != null && found.startsWith(store.getUploadsDir())) {
+                        return new UrlResource(found.toUri());
+                    }
+                }
             }
         }
         throw new IOException("Archivo no encontrado");
