@@ -838,12 +838,14 @@ public class AiAssistantService {
     private String callGeminiWithParts(String apiKey, String preferredModel, IntensityProfile intensity, List<Map<String, Object>> parts) throws IOException, InterruptedException {
         java.util.LinkedHashSet<String> candidates = new java.util.LinkedHashSet<>();
         if (!isBlank(preferredModel)) candidates.add(preferredModel.trim());
+        candidates.add("gemini-2.5-flash");
+        candidates.add("gemini-2.5-flash-lite");
+        candidates.add("gemini-flash-latest");
         candidates.add("gemini-flash-lite-latest");
+        candidates.add("gemini-2.0-flash");
         candidates.add("gemini-3-flash-preview");
         candidates.add("gemini-3.1-flash-lite");
-        candidates.add("gemini-flash-latest");
         candidates.add("gemma-4-26b-a4b-it");
-        candidates.add("gemini-3.1-pro-preview");
 
         Object payload = Map.of(
                 "contents", List.of(Map.of("parts", parts)),
@@ -872,7 +874,14 @@ public class AiAssistantService {
                 }
             }
         }
-        throw lastError != null ? lastError : new IOException("No se pudo conectar con Gemini.");
+        if (lastError != null) {
+            String err = lastError.getMessage() != null ? lastError.getMessage() : "";
+            if (err.contains("(429)") || err.contains("RESOURCE_EXHAUSTED")) {
+                throw new IOException("Cuota gratuita de Gemini alcanzada temporalmente (429). Espera ~1 minuto o añade otro proveedor (Groq / OpenAI / Anthropic) como respaldo en Ajustes.");
+            }
+            throw lastError;
+        }
+        throw new IOException("No se pudo conectar con Gemini.");
     }
 
     public String generateWebSolutionFromPdf(String ownerId, String title, byte[] pdfBytes) throws IOException, InterruptedException {
