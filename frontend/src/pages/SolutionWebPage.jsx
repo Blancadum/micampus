@@ -24,6 +24,16 @@ export default function SolutionWebPage() {
   const [aiBusy, setAiBusy] = useState(false);
   const [aiAnswer, setAiAnswer] = useState('');
 
+  const parseJsonSafe = async (res) => {
+    const raw = await res.text();
+    if (!raw) return {};
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return { error: `Respuesta inesperada del servidor (HTTP ${res.status}).` };
+    }
+  };
+
   const loadWebSolution = async (refresh = false) => {
     if (!subjectId || !uploadId) return;
     setLoading(true);
@@ -33,9 +43,9 @@ export default function SolutionWebPage() {
         `/api/uploads/${subjectId}/${uploadId}/web-solution${refresh ? '?refresh=true' : ''}`,
         { method: 'POST' }
       );
-      const data = await res.json();
+      const data = await parseJsonSafe(res);
       if (!res.ok) {
-        setError(data.error || 'No se pudo generar la solución web.');
+        setError(data.error || `No se pudo generar la solución web (HTTP ${res.status}).`);
       } else {
         setFileTitle(data.title || '');
         setMarkdown(data.markdown || '');
@@ -71,9 +81,9 @@ export default function SolutionWebPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: `Quiz · ${taskTitle}`, count: 6 }),
       });
-      const data = await res.json();
+      const data = await parseJsonSafe(res);
       if (!res.ok) {
-        setError(data.error || 'No se pudo crear el cuestionario.');
+        setError(data.error || `No se pudo crear el cuestionario (HTTP ${res.status}).`);
       } else {
         setQuizResult(data);
       }
@@ -95,9 +105,9 @@ export default function SolutionWebPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question: q }),
       });
-      const data = await res.json();
+      const data = await parseJsonSafe(res);
       if (!res.ok) {
-        setError(data.error || 'No se pudo consultar la IA.');
+        setError(data.error || `No se pudo consultar la IA (HTTP ${res.status}).`);
       } else {
         setAiAnswer(data.answer || '');
         if (!promptText) setQuestion('');
