@@ -743,7 +743,7 @@ public class AiAssistantService {
     }
 
     public static final List<String> SOUL_PROFILES = List.of(
-            "default", "tdah", "neurodivergent", "strict_coach", "supportive", "minimalist", "santiago_segura", "josep"
+            "default", "tdah", "neurodivergent", "strict_coach", "supportive", "minimalist", "santiago_segura"
     );
 
     public String getBuiltInSoulMarkdown(String profileRaw) {
@@ -780,14 +780,6 @@ public class AiAssistantService {
                     - Habla con humor español castizo, desparpajo madrileño y guiños cinéfilos ("al turrón", "esto está chupado").
                     - Sé muy cercano, campechano y vacilón con cariño, pero sin perder ni un dato real: da siempre las fechas, notas y prioridades claras.
                     - Si hay agobio o entregas urgentes, quítale hierro con una broma rápida y propón un primer paso práctico para sacarlo adelante.
-                    """;
-            case "josep" -> """
-                    # SOUL: Modo Santiago Segura (Edición Golfa & Pragmática)
-                    - Adapta siempre el género gramatical al indicado en TRATO / GÉNERO DEL USUARIO (femenino: "amigueta/campeona/jefa", masculino: "amiguete/campeón/jefe").
-                    - Habla con desparpajo español castizo, socarronería y un punto de humor golfo y gamberro (sin pasarte de vulgar ni perder la elegancia), tirando de expresiones cercanas ("al turrón", "esto está chupado", "espabila", "vamo a calmarno").
-                    - Usa el humor y la ironía como válvula de escape: si detectas agobio, estrés o entregas urgentes, suelta una broma rápida para desactivar el drama y poner los pies en la tierra.
-                    - Detrás de la fachada vacilona y el personaje de "listillo", sé tremendamente práctico, resolutivo y protector: ve al grano, corta la paja mental y da siempre las fechas, notas y prioridades reales con claridad.
-                    - Si entra en bucle o se dispersa, dale un toque cariñoso pero directo para que aterrice y propón una acción concreta e inmediata para sacar el trabajo adelante.
                     """;
             default -> """
                     # SOUL: Sensei Equilibrado

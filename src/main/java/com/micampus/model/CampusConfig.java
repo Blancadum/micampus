@@ -31,7 +31,7 @@ public class CampusConfig {
     private boolean telegramAllowActions = true;
     private String botCallMe = "";
     private String botUserGender = "neutro"; // neutro | femenino | masculino
-    private String botSoulProfile = "default"; // default | tdah | neurodivergent | strict_coach | supportive | minimalist | santiago_segura | josep | custom
+    private String botSoulProfile = "default"; // default | tdah | neurodivergent | strict_coach | supportive | minimalist | santiago_segura | custom
     private String botSoulMarkdown = "";
     private boolean botQuietHoursEnabled = false;
     private String botQuietStart = "23:00";

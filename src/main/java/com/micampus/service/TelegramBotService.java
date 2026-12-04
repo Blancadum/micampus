@@ -170,7 +170,7 @@ public class TelegramBotService {
                     /soluciones — Ver fechas de publicación de soluciones de EACs
                     /asignaturas — Ver tus asignaturas
                     /plan — Generar plan de estudio con tu IA
-                    /soul — Ver o cambiar el modo de Sensei (ej: /soul josep)
+                    /soul — Ver o cambiar el modo de Sensei (ej: /soul santiago_segura)
                     /agentes — Ver la plantilla de agentes IA
                     /auditar desp u1 — Auditar unidad contra PDF oficial
                     /glosario desp u1 — Extraer conceptos clave de la unidad
@@ -905,7 +905,7 @@ public class TelegramBotService {
                     • <b>Silencio nocturno:</b> %s (%s - %s)
 
                     <b>Cambiar modo:</b>
-                    <code>/soul josep</code> | <code>/soul santiago_segura</code> | <code>/soul tdah</code> | <code>/soul neurodivergent</code> | <code>/soul strict_coach</code> | <code>/soul supportive</code> | <code>/soul minimalist</code> | <code>/soul default</code>
+                    <code>/soul santiago_segura</code> | <code>/soul tdah</code> | <code>/soul neurodivergent</code> | <code>/soul strict_coach</code> | <code>/soul supportive</code> | <code>/soul minimalist</code> | <code>/soul default</code>
 
                     <b>Otros ajustes rápidos:</b>
                     • <code>/soul nombre Blanca</code> — cómo quieres que te llame
