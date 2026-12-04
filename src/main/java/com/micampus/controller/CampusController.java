@@ -146,6 +146,7 @@ public class CampusController {
             cfg.setTelegramRemindersEnabled(incoming.isTelegramRemindersEnabled());
             cfg.setTelegramAllowActions(incoming.isTelegramAllowActions());
             if (incoming.getBotCallMe() != null) cfg.setBotCallMe(incoming.getBotCallMe());
+            if (incoming.getBotUserGender() != null) cfg.setBotUserGender(incoming.getBotUserGender());
             if (incoming.getBotSoulProfile() != null) cfg.setBotSoulProfile(incoming.getBotSoulProfile());
             if (incoming.getBotSoulMarkdown() != null) cfg.setBotSoulMarkdown(incoming.getBotSoulMarkdown());
             cfg.setBotQuietHoursEnabled(incoming.isBotQuietHoursEnabled());

@@ -155,6 +155,7 @@ public class CampusStore {
                         telegram_reminders_enabled INTEGER NOT NULL DEFAULT 1,
                         telegram_allow_actions INTEGER NOT NULL DEFAULT 1,
                         bot_call_me TEXT,
+                        bot_user_gender TEXT,
                         bot_soul_profile TEXT,
                         bot_soul_markdown TEXT,
                         bot_quiet_hours_enabled INTEGER NOT NULL DEFAULT 0,
@@ -276,6 +277,7 @@ public class CampusStore {
                     "ALTER TABLE campus_config ADD COLUMN telegram_reminders_enabled INTEGER NOT NULL DEFAULT 1",
                     "ALTER TABLE campus_config ADD COLUMN telegram_allow_actions INTEGER NOT NULL DEFAULT 1",
                     "ALTER TABLE campus_config ADD COLUMN bot_call_me TEXT",
+                    "ALTER TABLE campus_config ADD COLUMN bot_user_gender TEXT",
                     "ALTER TABLE campus_config ADD COLUMN bot_soul_profile TEXT",
                     "ALTER TABLE campus_config ADD COLUMN bot_soul_markdown TEXT",
                     "ALTER TABLE campus_config ADD COLUMN bot_quiet_hours_enabled INTEGER NOT NULL DEFAULT 0",
@@ -357,6 +359,7 @@ public class CampusStore {
                         cfg.setTelegramAllowActions(rs.getInt("telegram_allow_actions") == 1);
                     }
                     cfg.setBotCallMe(rs.getString("bot_call_me"));
+                    if (rs.getString("bot_user_gender") != null) cfg.setBotUserGender(rs.getString("bot_user_gender"));
                     if (rs.getString("bot_soul_profile") != null) cfg.setBotSoulProfile(rs.getString("bot_soul_profile"));
                     cfg.setBotSoulMarkdown(rs.getString("bot_soul_markdown"));
                     cfg.setBotQuietHoursEnabled(rs.getInt("bot_quiet_hours_enabled") == 1);
@@ -505,8 +508,8 @@ public class CampusStore {
 
             CampusConfig cfg = database.getConfig() != null ? database.getConfig() : new CampusConfig();
             try (PreparedStatement ps = conn.prepareStatement("""
-                    INSERT INTO campus_config (id, user_name, campus_title, subtitle, onboarding_completed, quick_links_json, official_links_json, section_links_json, ai_provider, ai_model, ai_intensity, gemini_api_key, openai_api_key, anthropic_api_key, ollama_url, ollama_model, custom_ai_base_url, custom_ai_api_key, custom_ai_model, telegram_enabled, telegram_bot_token, telegram_chat_id, telegram_bot_prompt, telegram_reminders_enabled, telegram_allow_actions, bot_call_me, bot_soul_profile, bot_soul_markdown, bot_quiet_hours_enabled, bot_quiet_start, bot_quiet_end, bot_urgent_days_before, bot_weekly_digest_enabled, bot_weekly_digest_day, bot_weekly_digest_hour, bot_notify_grades, email_watcher_enabled, email_imap_host, email_imap_port, email_imap_user, email_imap_password, email_keywords, ai_fallbacks_json, auth_enabled, auth_username, auth_password, contact_email, newsletter_enabled)
-                    VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO campus_config (id, user_name, campus_title, subtitle, onboarding_completed, quick_links_json, official_links_json, section_links_json, ai_provider, ai_model, ai_intensity, gemini_api_key, openai_api_key, anthropic_api_key, ollama_url, ollama_model, custom_ai_base_url, custom_ai_api_key, custom_ai_model, telegram_enabled, telegram_bot_token, telegram_chat_id, telegram_bot_prompt, telegram_reminders_enabled, telegram_allow_actions, bot_call_me, bot_user_gender, bot_soul_profile, bot_soul_markdown, bot_quiet_hours_enabled, bot_quiet_start, bot_quiet_end, bot_urgent_days_before, bot_weekly_digest_enabled, bot_weekly_digest_day, bot_weekly_digest_hour, bot_notify_grades, email_watcher_enabled, email_imap_host, email_imap_port, email_imap_user, email_imap_password, email_keywords, ai_fallbacks_json, auth_enabled, auth_username, auth_password, contact_email, newsletter_enabled)
+                    VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """)) {
                 ps.setString(1, cfg.getUserName());
                 ps.setString(2, cfg.getCampusTitle());
@@ -533,28 +536,29 @@ public class CampusStore {
                 ps.setInt(23, cfg.isTelegramRemindersEnabled() ? 1 : 0);
                 ps.setInt(24, cfg.isTelegramAllowActions() ? 1 : 0);
                 ps.setString(25, cfg.getBotCallMe());
-                ps.setString(26, cfg.getBotSoulProfile());
-                ps.setString(27, cfg.getBotSoulMarkdown());
-                ps.setInt(28, cfg.isBotQuietHoursEnabled() ? 1 : 0);
-                ps.setString(29, cfg.getBotQuietStart());
-                ps.setString(30, cfg.getBotQuietEnd());
-                ps.setInt(31, cfg.getBotUrgentDaysBefore());
-                ps.setInt(32, cfg.isBotWeeklyDigestEnabled() ? 1 : 0);
-                ps.setString(33, cfg.getBotWeeklyDigestDay());
-                ps.setInt(34, cfg.getBotWeeklyDigestHour());
-                ps.setInt(35, cfg.isBotNotifyGrades() ? 1 : 0);
-                ps.setInt(36, cfg.isEmailWatcherEnabled() ? 1 : 0);
-                ps.setString(37, cfg.getEmailImapHost());
-                ps.setInt(38, cfg.getEmailImapPort());
-                ps.setString(39, cfg.getEmailImapUser());
-                ps.setString(40, cfg.getEmailImapPassword());
-                ps.setString(41, cfg.getEmailKeywords());
-                ps.setString(42, writeJson(cfg.getAiFallbacks()));
-                ps.setInt(43, cfg.isAuthEnabled() ? 1 : 0);
-                ps.setString(44, cfg.getAuthUsername());
-                ps.setString(45, cfg.getAuthPassword());
-                ps.setString(46, cfg.getContactEmail());
-                ps.setInt(47, cfg.isNewsletterEnabled() ? 1 : 0);
+                ps.setString(26, cfg.getBotUserGender());
+                ps.setString(27, cfg.getBotSoulProfile());
+                ps.setString(28, cfg.getBotSoulMarkdown());
+                ps.setInt(29, cfg.isBotQuietHoursEnabled() ? 1 : 0);
+                ps.setString(30, cfg.getBotQuietStart());
+                ps.setString(31, cfg.getBotQuietEnd());
+                ps.setInt(32, cfg.getBotUrgentDaysBefore());
+                ps.setInt(33, cfg.isBotWeeklyDigestEnabled() ? 1 : 0);
+                ps.setString(34, cfg.getBotWeeklyDigestDay());
+                ps.setInt(35, cfg.getBotWeeklyDigestHour());
+                ps.setInt(36, cfg.isBotNotifyGrades() ? 1 : 0);
+                ps.setInt(37, cfg.isEmailWatcherEnabled() ? 1 : 0);
+                ps.setString(38, cfg.getEmailImapHost());
+                ps.setInt(39, cfg.getEmailImapPort());
+                ps.setString(40, cfg.getEmailImapUser());
+                ps.setString(41, cfg.getEmailImapPassword());
+                ps.setString(42, cfg.getEmailKeywords());
+                ps.setString(43, writeJson(cfg.getAiFallbacks()));
+                ps.setInt(44, cfg.isAuthEnabled() ? 1 : 0);
+                ps.setString(45, cfg.getAuthUsername());
+                ps.setString(46, cfg.getAuthPassword());
+                ps.setString(47, cfg.getContactEmail());
+                ps.setInt(48, cfg.isNewsletterEnabled() ? 1 : 0);
                 ps.executeUpdate();
             }
 

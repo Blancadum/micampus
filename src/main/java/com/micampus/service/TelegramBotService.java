@@ -896,10 +896,12 @@ public class TelegramBotService {
         if (parts.length == 1) {
             String current = cfg.getBotSoulProfile() != null ? cfg.getBotSoulProfile() : "default";
             String callMe = (cfg.getBotCallMe() != null && !cfg.getBotCallMe().isBlank()) ? cfg.getBotCallMe() : "(tu nombre)";
+            String gender = cfg.getBotUserGender() != null ? cfg.getBotUserGender() : "neutro";
             return """
                     🎭 <b>Configuración de Sensei</b>
                     • <b>Perfil activo:</b> <code>%s</code>
                     • <b>Cómo te llama:</b> %s
+                    • <b>Trato / género:</b> <code>%s</code>
                     • <b>Silencio nocturno:</b> %s (%s - %s)
 
                     <b>Cambiar modo:</b>
@@ -907,10 +909,12 @@ public class TelegramBotService {
 
                     <b>Otros ajustes rápidos:</b>
                     • <code>/soul nombre Blanca</code> — cómo quieres que te llame
+                    • <code>/soul trato femenino</code> / <code>masculino</code> / <code>neutro</code>
                     • <code>/soul silencio on</code> / <code>off</code> — activar/desactivar silencio
                     """.formatted(
                     escapeHtml(current),
                     escapeHtml(callMe),
+                    escapeHtml(gender),
                     cfg.isBotQuietHoursEnabled() ? "ON" : "OFF",
                     escapeHtml(cfg.getBotQuietStart()),
                     escapeHtml(cfg.getBotQuietEnd()));
@@ -933,6 +937,20 @@ public class TelegramBotService {
             boolean enable = List.of("on", "si", "sí", "1", "true").contains(parts[2].trim().toLowerCase());
             updateBotConfigForOwner(ownerId, cfg.getTelegramBotToken(), target -> target.setBotQuietHoursEnabled(enable));
             return enable ? "🌙 Silencio nocturno activado." : "☀️ Silencio nocturno desactivado.";
+        }
+
+        if ("trato".equals(arg1) || "genero".equals(arg1) || "género".equals(arg1)) {
+            if (parts.length < 3) {
+                return "Uso: <code>/soul trato femenino</code>, <code>masculino</code> o <code>neutro</code>";
+            }
+            String raw = parts[2].trim().toLowerCase();
+            String mapped = switch (raw) {
+                case "femenino", "chica", "mujer", "ella", "f" -> "femenino";
+                case "masculino", "chico", "hombre", "el", "él", "m" -> "masculino";
+                default -> "neutro";
+            };
+            updateBotConfigForOwner(ownerId, cfg.getTelegramBotToken(), target -> target.setBotUserGender(mapped));
+            return "✅ Trato actualizado a <b>" + escapeHtml(mapped) + "</b>.";
         }
 
         if (!AiAssistantService.SOUL_PROFILES.contains(arg1)) {

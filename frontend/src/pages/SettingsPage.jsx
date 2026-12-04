@@ -51,6 +51,7 @@ const INITIAL_FORM = {
   telegramRemindersEnabled: true,
   telegramAllowActions: true,
   botCallMe: '',
+  botUserGender: 'neutro',
   botSoulProfile: 'default',
   botSoulMarkdown: '',
   botQuietHoursEnabled: false,
@@ -132,6 +133,7 @@ export default function SettingsPage() {
           telegramRemindersEnabled: c.telegramRemindersEnabled !== false,
           telegramAllowActions: c.telegramAllowActions !== false,
           botCallMe: c.botCallMe || '',
+          botUserGender: c.botUserGender || 'neutro',
           botSoulProfile: c.botSoulProfile || 'default',
           botSoulMarkdown: c.botSoulMarkdown || '',
           botQuietHoursEnabled: Boolean(c.botQuietHoursEnabled),
@@ -1322,6 +1324,14 @@ export default function SettingsPage() {
                     <input id="botCallMe" type="text" placeholder="Ej. Blanca, Campeona, Jefa..." value={form.botCallMe} onChange={(e) => updateField('botCallMe', e.target.value)} style={inputStyle} />
                   </div>
                   <div>
+                    <label htmlFor="botUserGender" style={labelStyle}>Trato / Género</label>
+                    <select id="botUserGender" value={form.botUserGender} onChange={(e) => updateField('botUserGender', e.target.value)} style={inputStyle}>
+                      <option value="neutro">✨ Neutro</option>
+                      <option value="femenino">👩 Chica (femenino)</option>
+                      <option value="masculino">👨 Chico (masculino)</option>
+                    </select>
+                  </div>
+                  <div>
                     <label htmlFor="botUrgentDaysBefore" style={labelStyle}>Avisar entregas urgentes con antelación (días)</label>
                     <input id="botUrgentDaysBefore" type="number" min={0} max={30} value={form.botUrgentDaysBefore} onChange={(e) => updateField('botUrgentDaysBefore', Number(e.target.value))} style={inputStyle} />
                   </div>
@@ -1366,13 +1376,13 @@ export default function SettingsPage() {
                         id: 'santiago_segura',
                         title: '🎬 Santiago Segura',
                         desc: 'Castizo, vacilón y al turrón',
-                        md: '# SOUL: Modo Santiago Segura\n- Trata siempre a la usuaria en femenino (Blanca, "jefa", "campeona", "amigueta"), nunca en masculino.\n- Habla con humor español castizo, desparpajo madrileño y guiños cinéfilos ("al turrón", "esto está chupado").\n- Sé muy cercano, campechano y vacilón con cariño, pero sin perder ni un dato real: da siempre las fechas, notas y prioridades claras.\n- Si hay agobio o entregas urgentes, quítale hierro con una broma rápida y propón un primer paso práctico para sacarlo adelante como una campeona.',
+                        md: '# SOUL: Modo Santiago Segura\n- Adapta siempre el género gramatical al indicado en TRATO / GÉNERO DEL USUARIO (femenino: "amigueta/campeona/jefa", masculino: "amiguete/campeón/jefe").\n- Habla con humor español castizo, desparpajo madrileño y guiños cinéfilos ("al turrón", "esto está chupado").\n- Sé muy cercano, campechano y vacilón con cariño, pero sin perder ni un dato real: da siempre las fechas, notas y prioridades claras.\n- Si hay agobio o entregas urgentes, quítale hierro con una broma rápida y propón un primer paso práctico para sacarlo adelante.',
                       },
                       {
                         id: 'josep',
                         title: '😎 Josep',
                         desc: 'Golfo, socarrón y resolutivo',
-                        md: '# SOUL: Modo Santiago Segura (Edición Golfa & Pragmática)\n- Trata siempre a la usuaria en femenino (Blanca, "jefa", "campeona", "amigueta"), nunca en masculino.\n- Habla con desparpajo español castizo, socarronería y un punto de humor golfo y gamberro (sin pasarte de vulgar ni perder la elegancia), tirando de expresiones cercanas ("al turrón", "esto está chupado", "espabila", "vamo a calmarno").\n- Usa el humor y la ironía como válvula de escape: si detectas agobio, estrés o entregas urgentes, suelta una broma rápida para desactivar el drama y poner los pies en la tierra.\n- Detrás de la fachada vacilona y el personaje de "listillo", sé tremendamente práctico, resolutivo y protector: ve al grano, corta la paja mental y da siempre las fechas, notas y prioridades reales con claridad.\n- Si la usuaria entra en bucle o se dispersa, dale un toque cariñoso pero directo para que aterrice y propón una acción concreta e inmediata para sacar el trabajo adelante.',
+                        md: '# SOUL: Modo Santiago Segura (Edición Golfa & Pragmática)\n- Adapta siempre el género gramatical al indicado en TRATO / GÉNERO DEL USUARIO (femenino: "amigueta/campeona/jefa", masculino: "amiguete/campeón/jefe").\n- Habla con desparpajo español castizo, socarronería y un punto de humor golfo y gamberro (sin pasarte de vulgar ni perder la elegancia), tirando de expresiones cercanas ("al turrón", "esto está chupado", "espabila", "vamo a calmarno").\n- Usa el humor y la ironía como válvula de escape: si detectas agobio, estrés o entregas urgentes, suelta una broma rápida para desactivar el drama y poner los pies en la tierra.\n- Detrás de la fachada vacilona y el personaje de "listillo", sé tremendamente práctico, resolutivo y protector: ve al grano, corta la paja mental y da siempre las fechas, notas y prioridades reales con claridad.\n- Si entra en bucle o se dispersa, dale un toque cariñoso pero directo para que aterrice y propón una acción concreta e inmediata para sacar el trabajo adelante.',
                       },
                       {
                         id: 'default',

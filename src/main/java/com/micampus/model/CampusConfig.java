@@ -30,6 +30,7 @@ public class CampusConfig {
     private boolean telegramRemindersEnabled = true;
     private boolean telegramAllowActions = true;
     private String botCallMe = "";
+    private String botUserGender = "neutro"; // neutro | femenino | masculino
     private String botSoulProfile = "default"; // default | tdah | neurodivergent | strict_coach | supportive | minimalist | santiago_segura | josep | custom
     private String botSoulMarkdown = "";
     private boolean botQuietHoursEnabled = false;
@@ -311,6 +312,15 @@ public class CampusConfig {
 
     public void setBotCallMe(String botCallMe) {
         this.botCallMe = botCallMe != null ? botCallMe : "";
+    }
+
+    public String getBotUserGender() {
+        return botUserGender;
+    }
+
+    public void setBotUserGender(String botUserGender) {
+        String norm = botUserGender != null ? botUserGender.trim().toLowerCase() : "neutro";
+        this.botUserGender = ("femenino".equals(norm) || "masculino".equals(norm)) ? norm : "neutro";
     }
 
     public String getBotSoulProfile() {
