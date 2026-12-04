@@ -118,11 +118,11 @@ export default function SolutionWebModal({
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
-          width: 'min(900px, 100%)', maxHeight: '90vh', overflowY: 'auto',
+          width: 'min(900px, 100%)', maxHeight: '90vh', overflow: 'hidden',
           background: 'var(--bg-card)', border: '1px solid var(--border-subtle)',
           borderRadius: '18px', padding: '1.35rem 1.5rem',
           boxShadow: '0 24px 60px rgba(0,0,0,0.28)',
-          display: 'flex', flexDirection: 'column', gap: '1rem'
+          display: 'flex', flexDirection: 'column', gap: '0.85rem'
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -200,7 +200,8 @@ export default function SolutionWebModal({
           className="solution-web-md"
           style={{
             background: 'var(--bg-page)', border: '1px solid var(--border-subtle)',
-            borderRadius: '12px', padding: '1.25rem 1.5rem', minHeight: '180px',
+            borderRadius: '12px', padding: '1.25rem 1.5rem',
+            flex: 1, minHeight: '180px', overflowY: 'auto',
             fontSize: '0.94rem', lineHeight: 1.68, color: 'var(--text-main)'
           }}
         >
@@ -252,7 +253,7 @@ export default function SolutionWebModal({
         </div>
 
         {markdown && (
-          <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '0.85rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+          <div style={{ flexShrink: 0, borderTop: '1px solid var(--border-subtle)', paddingTop: '0.85rem', display: 'flex', flexDirection: 'column', gap: '0.6rem', maxHeight: '34vh', overflowY: 'auto' }}>
             <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
               {[
                 'Resúmeme los conceptos clave y errores típicos de esta solución.',
