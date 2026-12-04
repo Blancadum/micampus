@@ -4,6 +4,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { getSubjectUrl, resolveSubjectFromParams } from '../utils/subjectRoutes';
 import FlashcardDeck, { parseFlashcards } from '../components/subject/FlashcardDeck.jsx';
+import StudyGuideViewer from '../components/subject/StudyGuideViewer.jsx';
 
 /**
  * Landing de Biblioteca estilo NotebookLM por asignatura:
@@ -1064,9 +1065,7 @@ export default function SubjectBibliotecaPage() {
             {activeStudio.type === 'flashcards' ? (
               <FlashcardDeck cards={activeStudio.cards || []} title={activeStudio.title} />
             ) : (
-              <div style={{ fontSize: '0.94rem', lineHeight: 1.68, color: 'var(--text-main)' }}>
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{activeStudio.content || ''}</ReactMarkdown>
-              </div>
+              <StudyGuideViewer content={activeStudio.content || ''} />
             )}
           </div>
         </div>

@@ -647,16 +647,8 @@ public class CampusController {
                         %s
                         """.formatted(upload.getOriginalName(), snippet);
                 String raw = aiAssistantService.transformWithConfiguredAiForOwner(ownerId, "raw", prompt);
-                int start = raw.indexOf('[');
-                int end = raw.lastIndexOf(']');
-                if (start < 0 || end <= start) {
-                    throw new IOException("La IA no devolvió tarjetas en formato JSON válido.");
-                }
-                String jsonPart = raw.substring(start, end + 1);
-                List<Map<String, Object>> cards = objectMapper.readValue(jsonPart, new TypeReference<>() {});
-                if (cards.isEmpty()) {
-                    throw new IOException("No se generaron tarjetas de estudio.");
-                }
+                List<Map<String, Object>> cards = parseFlashcardsFlexible(raw);
+                String jsonPart = objectMapper.writeValueAsString(cards);
                 GeneratedActivity activity = new GeneratedActivity();
                 activity.setId(UUID.randomUUID().toString().substring(0, 8));
                 activity.setSubjectId(subjectId);
@@ -670,16 +662,7 @@ public class CampusController {
                 store.write(db -> db.getGeneratedActivities().add(0, activity));
                 return ResponseEntity.ok(Map.of("activity", activity, "cards", cards));
             } else {
-                String prompt = """
-                        Eres un tutor experto estilo NotebookLM. A partir de esta solución/documento (%s), crea una Guía de Estudio estructurada en español en Markdown claro con:
-                        1. **Resumen ejecutivo** (3-5 puntos clave).
-                        2. **Conceptos esenciales y definiciones**.
-                        3. **Errores típicos a evitar en el examen**.
-                        4. **3 preguntas rápidas de autoevaluación** con su respuesta breve.
-
-                        CONTENIDO:
-                        %s
-                        """.formatted(upload.getOriginalName(), snippet);
+                String prompt = buildStudyGuidePrompt(upload.getOriginalName(), snippet);
                 String content = aiAssistantService.transformWithConfiguredAiForOwner(ownerId, "raw", prompt);
                 GeneratedActivity activity = new GeneratedActivity();
                 activity.setId(UUID.randomUUID().toString().substring(0, 8));
@@ -697,6 +680,71 @@ public class CampusController {
         } catch (Exception e) {
             return ResponseEntity.status(400).body(Map.of("error", e.getMessage() != null ? e.getMessage() : "No se pudo generar el recurso de estudio."));
         }
+    }
+
+    private List<Map<String, Object>> parseFlashcardsFlexible(String raw) throws IOException {
+        if (raw == null || raw.isBlank()) {
+            throw new IOException("La IA devolvió una respuesta vacía.");
+        }
+        int start = raw.indexOf('[');
+        int end = raw.lastIndexOf(']');
+        if (start >= 0 && end > start) {
+            try {
+                List<Map<String, Object>> parsed = objectMapper.readValue(raw.substring(start, end + 1), new TypeReference<>() {});
+                if (!parsed.isEmpty()) return parsed;
+            } catch (Exception ignored) {
+            }
+        }
+        List<Map<String, Object>> fallback = new java.util.ArrayList<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "(?:\\*\\*)?Pregunta(?:\\*\\*)?:\\s*(.+?)\\R+\\s*[-*]?\\s*(?:\\*\\*)?Respuesta(?:\\*\\*)?:\\s*(.+?)(?=\\R\\s*(?:---|###|\\*\\*Tarjeta|\\*\\*Pregunta|$))",
+                java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.DOTALL
+        ).matcher(raw);
+        while (m.find()) {
+            String f = m.group(1).trim();
+            String b = m.group(2).trim();
+            if (!f.isEmpty() && !b.isEmpty()) {
+                fallback.add(Map.of("front", f, "back", b));
+            }
+        }
+        if (fallback.isEmpty()) {
+            throw new IOException("No se pudieron extraer tarjetas de estudio válidas.");
+        }
+        return fallback;
+    }
+
+    private String buildStudyGuidePrompt(String sourceLabel, String content) {
+        return """
+                Crea una FICHA DE ESTUDIO DE EXAMEN en español sobre "%s".
+                REGLAS ESTRICTAS DE FORMATO:
+                - NO saludes, NO digas "¡Hola!", NO te presentes ni pongas introducciones. Empieza directamente con el título.
+                - Usa EXACTAMENTE esta estructura en Markdown limpio:
+
+                # 📚 Ficha de Estudio: [Tema principal]
+
+                > 💡 **Idea clave del tema:** [1 o 2 frases directas resumiendo la esencia del tema]
+
+                ## 📊 Tabla de conceptos clave
+                | Concepto | Qué es (definición corta) | Clave / Ejemplo de examen |
+                | :--- | :--- | :--- |
+                | ... | ... | ... |
+                (Incluye entre 5 y 8 filas con los conceptos más importantes)
+
+                ## ⚠️ Trampas típicas de examen
+                - ❌ **Confusión frecuente:** ... → ✅ **Correcto:** ...
+                (3 a 4 trampas concretas)
+
+                ## 🧠 Autoevaluación rápida
+                1. **Pregunta 1:** ...
+                > **Respuesta:** ...
+                2. **Pregunta 2:** ...
+                > **Respuesta:** ...
+                3. **Pregunta 3:** ...
+                > **Respuesta:** ...
+
+                CONTENIDO DE REFERENCIA:
+                %s
+                """.formatted(sourceLabel, content);
     }
 
     @DeleteMapping("/generated-activities/{id}")
@@ -848,16 +896,8 @@ public class CampusController {
                         %s
                         """.formatted(context);
                 String raw = aiAssistantService.transformWithConfiguredAiForOwner(ownerId, "raw", prompt);
-                int start = raw.indexOf('[');
-                int end = raw.lastIndexOf(']');
-                if (start < 0 || end <= start) {
-                    throw new IOException("La IA no devolvió tarjetas en formato JSON válido.");
-                }
-                String jsonPart = raw.substring(start, end + 1);
-                List<Map<String, Object>> cards = objectMapper.readValue(jsonPart, new TypeReference<>() {});
-                if (cards.isEmpty()) {
-                    throw new IOException("No se generaron tarjetas de estudio.");
-                }
+                List<Map<String, Object>> cards = parseFlashcardsFlexible(raw);
+                String jsonPart = objectMapper.writeValueAsString(cards);
                 GeneratedActivity activity = new GeneratedActivity();
                 activity.setId(UUID.randomUUID().toString().substring(0, 8));
                 activity.setSubjectId(subjectId);
@@ -871,16 +911,7 @@ public class CampusController {
                 store.write(db -> db.getGeneratedActivities().add(0, activity));
                 return ResponseEntity.ok(Map.of("activity", activity, "cards", cards));
             } else {
-                String prompt = """
-                        Eres un tutor experto estilo NotebookLM. A partir de las siguientes fuentes de la biblioteca, crea una Guía de Estudio estructurada en español en Markdown claro con:
-                        1. **Resumen ejecutivo** (3-5 puntos clave).
-                        2. **Conceptos esenciales y definiciones**.
-                        3. **Errores típicos a evitar en el examen**.
-                        4. **3 preguntas rápidas de autoevaluación** con su respuesta breve.
-
-                        FUENTES:
-                        %s
-                        """.formatted(context);
+                String prompt = buildStudyGuidePrompt("Biblioteca de la asignatura", context);
                 String content = aiAssistantService.transformWithConfiguredAiForOwner(ownerId, "raw", prompt);
                 GeneratedActivity activity = new GeneratedActivity();
                 activity.setId(UUID.randomUUID().toString().substring(0, 8));

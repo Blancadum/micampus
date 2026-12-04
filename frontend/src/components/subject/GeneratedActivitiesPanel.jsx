@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import FlashcardDeck, { parseFlashcards } from './FlashcardDeck.jsx';
+import StudyGuideViewer from './StudyGuideViewer.jsx';
 
 const TYPE_META = {
   resumen: { label: '📝 Resumen', color: '#0284c7', bg: 'rgba(2, 132, 199, 0.12)' },
@@ -202,7 +203,7 @@ export default function GeneratedActivitiesPanel({
                           {cards.length > 0 ? (
                             <FlashcardDeck cards={cards} title={act.title} />
                           ) : (
-                            <ReactMarkdown remarkPlugins={[remarkGfm]}>{act.content || ''}</ReactMarkdown>
+                            <StudyGuideViewer content={act.content || ''} pdfUrl={`/api/generated-activities/${act.id}/pdf`} />
                           )}
                         </div>
                       );
