@@ -45,10 +45,17 @@ export default function EacCard({
     if (!file) return;
     setUploadingTaskId(uploadKey);
     try {
+      const targetSlug = toFolderSlug(targetFolder);
+      const previous = uploads.filter((u) => toFolderSlug(u.folder) === targetSlug);
       const fd = new FormData();
       fd.append('file', file);
       fd.append('folder', targetFolder);
-      await fetch(`/api/uploads/${subjectId}`, { method: 'POST', body: fd });
+      const res = await fetch(`/api/uploads/${subjectId}`, { method: 'POST', body: fd });
+      if (res.ok) {
+        for (const prev of previous) {
+          await fetch(`/api/uploads/${prev.id}`, { method: 'DELETE' });
+        }
+      }
       await onReload();
     } finally {
       setUploadingTaskId(null);
