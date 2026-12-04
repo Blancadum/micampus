@@ -48,6 +48,34 @@ mvn -q clean package
 
 ---
 
+## 🧠 Asistentes y agentes de IA
+
+```text
+                        ┌─────────────────────────────────────────┐
+                        │             TÚ (MiCampus / Telegram)     │
+                        └───────────────┬─────────────────────────┘
+                                        │
+           ┌────────────────────────────┴────────────────────────────┐
+           ▼                                                         ▼
+┌─────────────────────────────────────┐       ┌─────────────────────────────────────┐
+│        🧠 SENSEI NORMAL              │       │   🛠️ AGENTES DE ASIGNATURA          │
+│   (Chat general + Bot Telegram)     │       │   (Modal "Mejora de Temario")       │
+│   -> AiAssistantService.java        │       │   -> AiAgentOrchestrator.java       │
+└──────────────────┬──────────────────┘       └──────────────────┬──────────────────┘
+                   │                                             │
+        Recibe TODO esto:                             Se divide según el agente:
+        ├─ 📚 MiCampus DB                             ├─ 🔍 Auditor / ✍️ Escritor / 🎨 Estilista
+        │   ├─ Notas y media AC (sin PAF)             │   └─ Trabajan con tus PDFs y temario
+        │   ├─ Entregas pendientes + gradeDate        ├─ 📖 Glosario / 🎓 Tutor de EACs
+        │   └─ Muestra de lecciones                   │   └─ Conceptos y ayuda sobre documentos
+        └─ 🔄 IOC Tracker (en vivo)                   └─ 🧠 Sensei Agenda (sensei-agenda)
+            ├─ Notas provisionales Moodle IOC             └─ Lee SOLO el radar de fechas:
+            ├─ Entregas To-Do IOC                            overdue, urgent, upcoming y gradeDate
+            └─ Últimos avisos / foros IOC                    (NO recibe tus notas ni IOC Tracker)
+```
+
+---
+
 ## 🔌 Puente interno con IOC Tracker
 
 - `POST /api/internal/ioc-bridge` — Recibe notas y entregas To-Do sincronizadas desde `ioc-tracker-worker` (emparejando usuario por `email` / `username`).

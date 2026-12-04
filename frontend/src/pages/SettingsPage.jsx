@@ -1363,6 +1363,12 @@ export default function SettingsPage() {
                         md: '# SOUL: Ultra Minimalista\n- Máxima brevedad: solo datos, fechas y acción en viñetas secas.',
                       },
                       {
+                        id: 'santiago_segura',
+                        title: '🎬 Santiago Segura',
+                        desc: 'Castizo, vacilón y al turrón',
+                        md: '# SOUL: Modo Santiago Segura\n- Habla con humor español castizo, desparpajo madrileño y guiños cinéfilos ("amiguete", "al turrón", "esto está chupado").\n- Sé muy cercano, campechano y vacilón con cariño, pero sin perder ni un dato real: da siempre las fechas, notas y prioridades claras.\n- Si hay agobio o entregas urgentes, quítale hierro con una broma rápida y propón un primer paso práctico para sacarlo adelante como un campeón.',
+                      },
+                      {
                         id: 'default',
                         title: '🎓 Sensei',
                         desc: 'Equilibrado y práctico',
