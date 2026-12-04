@@ -15,6 +15,7 @@ import SubjectQuizzesPanel from '../components/subject/SubjectQuizzesPanel.jsx';
 import SubjectGamifyModal from '../components/subject/SubjectGamifyModal.jsx';
 import SubjectBookToolbar from '../components/subject/SubjectBookToolbar.jsx';
 import SubjectActivitiesView from '../components/subject/SubjectActivitiesView.jsx';
+import GeneratedActivitiesPanel from '../components/subject/GeneratedActivitiesPanel.jsx';
 import MaterialAgentModal from '../components/subject/MaterialAgentModal.jsx';
 import { getLessonNumbering, syncLessonMarkdownAndHeadings, scrollElementBelowStickyBar } from '../utils/bookHierarchy.js';
 import { resolveSubjectFromParams, getSubjectUrl } from '../utils/subjectRoutes.js';
@@ -1517,7 +1518,8 @@ export default function DynamicSubjectPage() {
 
             {[
               { id: 'lessons', label: `📖 Libro / Temario (${Object.keys(groupedLessons).length})` },
-              { id: 'quizzes', label: `🧠 Quiz (${(campus?.quizzes || []).filter((q) => q.subjectId === subject.id).length})` }
+              { id: 'quizzes', label: `🧠 Quiz (${(campus?.quizzes || []).filter((q) => q.subjectId === subject.id).length})` },
+              { id: 'generated', label: `✨ Generadas (${((campus?.quizzes || []).filter((q) => q.subjectId === subject.id).length) + ((campus?.generatedActivities || []).filter((a) => a.subjectId === subject.id).length)})` }
             ].map((item) => (
               <button
                 key={item.id}
@@ -1584,7 +1586,8 @@ export default function DynamicSubjectPage() {
             {[
               { id: 'activities', label: `Actividades y Entregas (${tasks.length})` },
               { id: 'lessons', label: `Libro / Temario (${Object.keys(groupedLessons).length})` },
-              { id: 'quizzes', label: `Quiz (${(campus?.quizzes || []).filter((q) => q.subjectId === subject.id).length})` }
+              { id: 'quizzes', label: `Quiz (${(campus?.quizzes || []).filter((q) => q.subjectId === subject.id).length})` },
+              { id: 'generated', label: `Generadas (${((campus?.quizzes || []).filter((q) => q.subjectId === subject.id).length) + ((campus?.generatedActivities || []).filter((a) => a.subjectId === subject.id).length)})` }
             ].map((item) => (
               <button
                 key={item.id}
@@ -1878,6 +1881,18 @@ export default function DynamicSubjectPage() {
             onClose={() => setLightboxImg(null)}
           />
         </div>
+      )}
+
+      {/* Vista Operativa: Actividades Generadas */}
+      {publicView === 'generated' && (
+        <GeneratedActivitiesPanel
+          subject={subject}
+          quizzes={campus?.quizzes || []}
+          generatedActivities={campus?.generatedActivities || []}
+          accent={accent}
+          onOpenQuizzesTab={() => setPublicView('quizzes')}
+          onReload={reload}
+        />
       )}
 
       {/* Vista Operativa: Quizzes */}

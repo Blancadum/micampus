@@ -13,6 +13,7 @@ public class CampusDatabase {
     private List<TaskItem> tasks = new ArrayList<>();
     private List<UploadedFile> uploads = new ArrayList<>();
     private List<GeneratedQuiz> quizzes = new ArrayList<>();
+    private List<GeneratedActivity> generatedActivities = new ArrayList<>();
     private List<UserAccount> users = new ArrayList<>();
     private Map<String, CampusConfig> userConfigs = new HashMap<>();
     private Map<String, Object> progress = new HashMap<>();
@@ -67,6 +68,14 @@ public class CampusDatabase {
 
     public void setQuizzes(List<GeneratedQuiz> quizzes) {
         this.quizzes = quizzes != null ? quizzes : new ArrayList<>();
+    }
+
+    public List<GeneratedActivity> getGeneratedActivities() {
+        return generatedActivities;
+    }
+
+    public void setGeneratedActivities(List<GeneratedActivity> generatedActivities) {
+        this.generatedActivities = generatedActivities != null ? generatedActivities : new ArrayList<>();
     }
 
     public List<UserAccount> getUsers() {

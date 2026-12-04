@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.micampus.model.CampusConfig;
 import com.micampus.model.CampusDatabase;
+import com.micampus.model.GeneratedActivity;
 import com.micampus.model.Lesson;
 import com.micampus.model.Subject;
 import com.micampus.model.SubjectGroup;
@@ -30,6 +31,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
@@ -118,7 +120,8 @@ public class CampusController {
                 "lessons", db.getLessons().stream().filter(l -> authService.matchesOwner(l.getOwnerId(), ownerId)).toList(),
                 "tasks", db.getTasks().stream().filter(t -> authService.matchesOwner(t.getOwnerId(), ownerId)).toList(),
                 "uploads", db.getUploads().stream().filter(u -> authService.matchesOwner(u.getOwnerId(), ownerId)).toList(),
-                "quizzes", db.getQuizzes().stream().filter(q -> authService.matchesOwner(q.getOwnerId(), ownerId)).toList()
+                "quizzes", db.getQuizzes().stream().filter(q -> authService.matchesOwner(q.getOwnerId(), ownerId)).toList(),
+                "generatedActivities", db.getGeneratedActivities().stream().filter(a -> authService.matchesOwner(a.getOwnerId(), ownerId)).toList()
         ));
     }
 
@@ -580,10 +583,47 @@ public class CampusController {
                     question
             );
             String answer = aiAssistantService.transformWithConfiguredAiForOwner(ownerId, "raw", prompt);
-            return ResponseEntity.ok(Map.of("answer", answer));
+            GeneratedActivity activity = saveGeneratedActivity(ownerId, subjectId, upload, question, answer);
+            return ResponseEntity.ok(Map.of("answer", answer, "activityId", activity.getId()));
         } catch (Exception e) {
             return ResponseEntity.status(400).body(Map.of("error", e.getMessage() != null ? e.getMessage() : "Error al consultar la IA."));
         }
+    }
+
+    private GeneratedActivity saveGeneratedActivity(String ownerId, String subjectId, UploadedFile upload, String question, String answer) {
+        String lower = question.toLowerCase(Locale.ROOT);
+        String type = "ia";
+        if (lower.contains("resum")) type = "resumen";
+        else if (lower.contains("flashcard") || lower.contains("tarjeta")) type = "flashcards";
+        else if (lower.contains("cuestionario") || lower.contains("quiz") || lower.contains("pregunta") || lower.contains("test")) type = "cuestionario";
+        else if (lower.contains("esquema") || lower.contains("apunte")) type = "apuntes";
+
+        String shortPrompt = question.length() > 70 ? question.substring(0, 67) + "..." : question;
+        GeneratedActivity activity = new GeneratedActivity();
+        activity.setId(UUID.randomUUID().toString().substring(0, 8));
+        activity.setSubjectId(subjectId);
+        activity.setOwnerId(ownerId);
+        activity.setUploadId(upload.getId());
+        activity.setType(type);
+        activity.setTitle(shortPrompt + " (" + upload.getOriginalName() + ")");
+        activity.setPrompt(question);
+        activity.setContent(answer);
+        activity.setCreatedAt(java.time.LocalDateTime.now().withNano(0).toString());
+        store.write(db -> db.getGeneratedActivities().add(0, activity));
+        return activity;
+    }
+
+    @DeleteMapping("/generated-activities/{id}")
+    public ResponseEntity<?> deleteGeneratedActivity(@PathVariable String id, HttpServletRequest request) {
+        String ownerId = authService.resolveRequestOwnerId(request);
+        boolean[] removed = {false};
+        store.write(db -> removed[0] = db.getGeneratedActivities().removeIf(
+                a -> id.equals(a.getId()) && authService.matchesOwner(a.getOwnerId(), ownerId)
+        ));
+        if (!removed[0]) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(Map.of("deleted", id));
     }
 
     // --- HEALTH CHECK (Cloud / Keep-alive) ---
