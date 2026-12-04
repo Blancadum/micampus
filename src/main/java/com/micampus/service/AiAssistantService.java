@@ -900,12 +900,13 @@ public class AiAssistantService {
         }
 
         String instruction = """
-                Convierte esta solución oficial/cuestionario (%s) en un documento Markdown web limpio, ordenado y legible en español.
-                Reglas:
-                - Mantén TODAS las preguntas, apartados y respuestas con fidelidad.
-                - Marca claramente la respuesta correcta con `✅` y añade una breve explicación si aparece o si ayuda a entenderla.
-                - Usa encabezados `##` / `###`, listas limpias y negritas; corrige erratas obvias de traducción automática (como "do." por "c.").
-                - No inventes preguntas que no estén en el documento.
+                Convierte esta solución oficial/cuestionario (%s) en un documento Markdown web limpio, aireado y 100%% en español.
+                Reglas de formato:
+                - Traduce cualquier resto en catalán al español natural (por ejemplo "Xatbots" -> "Chatbots").
+                - Separa cada pregunta con `### Pregunta N` y pon el enunciado en **negrita**.
+                - Lista las opciones con `a)`, `b)`, `c)`, `d)` y marca la correcta con `✅` en negrita.
+                - Pon la respuesta correcta y su breve explicación en un bloque cita (`> **Respuesta correcta:** ...`) para que destaque visualmente.
+                - Corrige erratas obvias de traducción automática (como "do." por "c.") y no inventes preguntas que no estén en el documento.
                 """.formatted(title != null ? title : "Solución");
 
         if (extracted != null && extracted.trim().length() >= 80) {

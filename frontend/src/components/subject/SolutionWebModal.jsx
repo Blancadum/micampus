@@ -196,11 +196,50 @@ export default function SolutionWebModal({
           </div>
         )}
 
-        <div style={{
-          background: 'var(--bg-page)', border: '1px solid var(--border-subtle)',
-          borderRadius: '12px', padding: '1rem 1.2rem', minHeight: '180px',
-          fontSize: '0.92rem', lineHeight: 1.6, color: 'var(--text-main)'
-        }}>
+        <div
+          className="solution-web-md"
+          style={{
+            background: 'var(--bg-page)', border: '1px solid var(--border-subtle)',
+            borderRadius: '12px', padding: '1.25rem 1.5rem', minHeight: '180px',
+            fontSize: '0.94rem', lineHeight: 1.68, color: 'var(--text-main)'
+          }}
+        >
+          <style>{`
+            .solution-web-md h2, .solution-web-md h3 {
+              margin: 1.25rem 0 0.5rem 0;
+              color: var(--text-title);
+              line-height: 1.35;
+            }
+            .solution-web-md h2:first-child, .solution-web-md h3:first-child {
+              margin-top: 0;
+            }
+            .solution-web-md p {
+              margin: 0.45rem 0 0.7rem 0;
+            }
+            .solution-web-md ul, .solution-web-md ol {
+              margin: 0.45rem 0 0.85rem 0;
+              padding-left: 1.35rem;
+              display: flex;
+              flex-direction: column;
+              gap: 0.32rem;
+            }
+            .solution-web-md hr {
+              border: none;
+              border-top: 1px solid var(--border-subtle);
+              margin: 1.15rem 0;
+            }
+            .solution-web-md blockquote {
+              margin: 0.65rem 0 0.25rem 0;
+              padding: 0.6rem 0.9rem;
+              border-left: 4px solid #16a34a;
+              background: rgba(22, 163, 74, 0.08);
+              border-radius: 0 8px 8px 0;
+              color: var(--text-title);
+            }
+            .solution-web-md blockquote p {
+              margin: 0;
+            }
+          `}</style>
           {loading ? (
             <div style={{ color: 'var(--text-muted)', padding: '1.5rem 0', textAlign: 'center' }}>
               ⏳ Leyendo el PDF y convirtiendo la solución a formato web con IA...
