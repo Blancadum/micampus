@@ -170,6 +170,7 @@ public class TelegramBotService {
                     /soluciones — Ver fechas de publicación de soluciones de EACs
                     /asignaturas — Ver tus asignaturas
                     /plan — Generar plan de estudio con tu IA
+                    /soul — Ver o cambiar el modo de Sensei (ej: /soul josep)
                     /agentes — Ver la plantilla de agentes IA
                     /auditar desp u1 — Auditar unidad contra PDF oficial
                     /glosario desp u1 — Extraer conceptos clave de la unidad
@@ -198,6 +199,11 @@ public class TelegramBotService {
         if (lower.startsWith("/limpiar")) {
             clearHistory(historyKey);
             return "🧹 Memoria del chat reiniciada.";
+        }
+
+        if (lower.equals("/soul") || lower.startsWith("/soul ") || lower.equals("/modo") || lower.startsWith("/modo ")
+                || lower.equals("/perfil") || lower.startsWith("/perfil ")) {
+            return handleSoulCommand(ownerId, cfg, text);
         }
 
         if (lower.startsWith("/hecha ")) {
@@ -883,5 +889,78 @@ public class TelegramBotService {
         if (res.statusCode() >= 400) {
             throw new IOException("Error Telegram sendPoll (" + res.statusCode() + "): " + res.body());
         }
+    }
+
+    private String handleSoulCommand(String ownerId, CampusConfig cfg, String text) {
+        String[] parts = text.trim().split("\\s+", 3);
+        if (parts.length == 1) {
+            String current = cfg.getBotSoulProfile() != null ? cfg.getBotSoulProfile() : "default";
+            String callMe = (cfg.getBotCallMe() != null && !cfg.getBotCallMe().isBlank()) ? cfg.getBotCallMe() : "(tu nombre)";
+            return """
+                    🎭 <b>Configuración de Sensei</b>
+                    • <b>Perfil activo:</b> <code>%s</code>
+                    • <b>Cómo te llama:</b> %s
+                    • <b>Silencio nocturno:</b> %s (%s - %s)
+
+                    <b>Cambiar modo:</b>
+                    <code>/soul josep</code> | <code>/soul santiago_segura</code> | <code>/soul tdah</code> | <code>/soul neurodivergent</code> | <code>/soul strict_coach</code> | <code>/soul supportive</code> | <code>/soul minimalist</code> | <code>/soul default</code>
+
+                    <b>Otros ajustes rápidos:</b>
+                    • <code>/soul nombre Blanca</code> — cómo quieres que te llame
+                    • <code>/soul silencio on</code> / <code>off</code> — activar/desactivar silencio
+                    """.formatted(
+                    escapeHtml(current),
+                    escapeHtml(callMe),
+                    cfg.isBotQuietHoursEnabled() ? "ON" : "OFF",
+                    escapeHtml(cfg.getBotQuietStart()),
+                    escapeHtml(cfg.getBotQuietEnd()));
+        }
+
+        String arg1 = parts[1].trim().toLowerCase();
+        if ("nombre".equals(arg1)) {
+            if (parts.length < 3 || parts[2].isBlank()) {
+                return "Uso: <code>/soul nombre TuNombre</code>";
+            }
+            String newName = parts[2].trim();
+            updateBotConfigForOwner(ownerId, cfg.getTelegramBotToken(), target -> target.setBotCallMe(newName));
+            return "✅ Perfecto, a partir de ahora te llamaré <b>" + escapeHtml(newName) + "</b>.";
+        }
+
+        if ("silencio".equals(arg1)) {
+            if (parts.length < 3) {
+                return "Uso: <code>/soul silencio on</code> o <code>/soul silencio off</code>";
+            }
+            boolean enable = List.of("on", "si", "sí", "1", "true").contains(parts[2].trim().toLowerCase());
+            updateBotConfigForOwner(ownerId, cfg.getTelegramBotToken(), target -> target.setBotQuietHoursEnabled(enable));
+            return enable ? "🌙 Silencio nocturno activado." : "☀️ Silencio nocturno desactivado.";
+        }
+
+        if (!AiAssistantService.SOUL_PROFILES.contains(arg1)) {
+            return "⚠️ Perfil no reconocido: <code>" + escapeHtml(arg1)
+                    + "</code>\nDisponibles: <code>" + String.join("</code>, <code>", AiAssistantService.SOUL_PROFILES) + "</code>";
+        }
+
+        String soulMd = aiAssistantService.getBuiltInSoulMarkdown(arg1);
+        updateBotConfigForOwner(ownerId, cfg.getTelegramBotToken(), target -> {
+            target.setBotSoulProfile(arg1);
+            target.setBotSoulMarkdown(soulMd);
+        });
+        return "🎭 Perfil de Sensei cambiado a <b>" + escapeHtml(arg1) + "</b>. ¡Escríbeme algo para probarlo!";
+    }
+
+    private void updateBotConfigForOwner(String ownerId, String botToken, java.util.function.Consumer<CampusConfig> mutator) {
+        store.write(db -> {
+            if (ownerId != null && !ownerId.isBlank() && !"global".equals(ownerId)) {
+                CampusConfig userCfg = db.getUserConfigs().get(ownerId);
+                if (userCfg != null) {
+                    mutator.accept(userCfg);
+                }
+            }
+            CampusConfig globalCfg = db.getConfig();
+            if (globalCfg != null && ("global".equals(ownerId) || "config-owner".equals(ownerId)
+                    || (botToken != null && !botToken.isBlank() && botToken.equals(globalCfg.getTelegramBotToken())))) {
+                mutator.accept(globalCfg);
+            }
+        });
     }
 }

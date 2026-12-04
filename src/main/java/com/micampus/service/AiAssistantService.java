@@ -734,11 +734,12 @@ public class AiAssistantService {
         }
     }
 
-    private String resolveSoulMarkdown(CampusConfig cfg) {
-        if (cfg != null && !isBlank(cfg.getBotSoulMarkdown())) {
-            return cfg.getBotSoulMarkdown().trim();
-        }
-        String profile = cfg != null && cfg.getBotSoulProfile() != null ? cfg.getBotSoulProfile().trim().toLowerCase() : "default";
+    public static final List<String> SOUL_PROFILES = List.of(
+            "default", "tdah", "neurodivergent", "strict_coach", "supportive", "minimalist", "santiago_segura", "josep"
+    );
+
+    public String getBuiltInSoulMarkdown(String profileRaw) {
+        String profile = profileRaw != null ? profileRaw.trim().toLowerCase() : "default";
         return switch (profile) {
             case "tdah" -> """
                     # SOUL: Modo TDAH / Despiste Cero
@@ -783,6 +784,13 @@ public class AiAssistantService {
                     - Asistente académico claro, cercano y práctico en español.
                     """;
         };
+    }
+
+    private String resolveSoulMarkdown(CampusConfig cfg) {
+        if (cfg != null && !isBlank(cfg.getBotSoulMarkdown())) {
+            return cfg.getBotSoulMarkdown().trim();
+        }
+        return getBuiltInSoulMarkdown(cfg != null ? cfg.getBotSoulProfile() : "default");
     }
 
     private String callOpenAiCompatible(String baseUrl, String apiKey, String model, IntensityProfile intensity, String prompt) throws IOException, InterruptedException {
