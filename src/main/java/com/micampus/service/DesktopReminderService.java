@@ -31,6 +31,37 @@ public class DesktopReminderService {
         this.calendarAndCoachService = calendarAndCoachService;
         this.telegramBotService = telegramBotService;
         this.store = store;
+        loadNotifiedToday();
+    }
+
+    private java.nio.file.Path notifiedFile() {
+        return store.getUploadsDir().resolve("_notified-today.txt");
+    }
+
+    private void loadNotifiedToday() {
+        try {
+            java.nio.file.Path p = notifiedFile();
+            if (java.nio.file.Files.exists(p)) {
+                String todayPrefix = LocalDate.now().toString() + ":";
+                for (String line : java.nio.file.Files.readAllLines(p)) {
+                    if (line.startsWith(todayPrefix)) {
+                        notifiedToday.add(line.trim());
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void persistNotifiedKey(String dedupKey) {
+        try {
+            java.nio.file.Path p = notifiedFile();
+            java.nio.file.Files.createDirectories(p.getParent());
+            String todayPrefix = LocalDate.now().toString() + ":";
+            List<String> lines = notifiedToday.stream().filter(k -> k.startsWith(todayPrefix)).toList();
+            java.nio.file.Files.write(p, lines);
+        } catch (Exception ignored) {
+        }
     }
 
     @Scheduled(initialDelay = 10_000, fixedRate = 3_600_000)
@@ -143,6 +174,7 @@ public class DesktopReminderService {
             if (!forceAll && !notifiedToday.add(dedupKey)) {
                 continue;
             }
+            persistNotifiedKey(dedupKey);
             long days = ((Number) item.getOrDefault("daysRemaining", 0L)).longValue();
             if (!forceAll && days > urgentDays) {
                 continue;
@@ -171,6 +203,7 @@ public class DesktopReminderService {
             if (!forceAll && !notifiedToday.add(dedupKey)) {
                 continue;
             }
+            persistNotifiedKey(dedupKey);
             String subject = String.valueOf(sol.getOrDefault("subjectTitle", "Asignatura"));
             String title = String.valueOf(sol.getOrDefault("title", "EAC"));
             String gradeDate = String.valueOf(sol.getOrDefault("gradeDate", ""));

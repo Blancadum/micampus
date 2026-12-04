@@ -395,16 +395,44 @@ public class CalendarAndCoachService {
         return null;
     }
 
+    private String toSlug(String s) {
+        if (s == null) return "";
+        String norm = java.text.Normalizer.normalize(s.toLowerCase(Locale.ROOT), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{InCombiningDiacriticalMarks}+", "");
+        return norm.replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
+    }
+
     private boolean hasSolutionUpload(List<com.micampus.model.UploadedFile> uploads, TaskItem task) {
         if (uploads == null || uploads.isEmpty() || task == null) return false;
-        String titleLower = task.getTitle() == null ? "" : task.getTitle().toLowerCase();
+        String titleLower = task.getTitle() == null ? "" : task.getTitle().toLowerCase(Locale.ROOT);
+        String titleSlug = toSlug(task.getTitle());
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("(eac|eaf)\\s*(\\d+)").matcher(titleLower);
-        String eacKey = m.find() ? (m.group(1) + m.group(2) + "-solucion") : null;
+        String eacBase = m.find() ? (m.group(1) + m.group(2)) : null;
+
+        java.util.regex.Matcher partMatcher = java.util.regex.Pattern.compile("parte?\\s*(\\d+)").matcher(titleLower);
+        String partNum = partMatcher.find() ? partMatcher.group(1) : null;
+
         return uploads.stream().anyMatch(u -> {
             if (!java.util.Objects.equals(u.getSubjectId(), task.getSubjectId())) return false;
-            String folder = u.getFolder() == null ? "" : u.getFolder().toLowerCase();
-            if (!folder.endsWith("-solucion")) return false;
-            if (eacKey != null) return folder.equals(eacKey);
+            String folderSlug = toSlug(u.getFolder());
+            if (!folderSlug.endsWith("-solucion")) return false;
+            String baseFolder = folderSlug.substring(0, folderSlug.length() - "-solucion".length());
+
+            if (!baseFolder.isEmpty() && titleSlug.startsWith(baseFolder)) {
+                return true;
+            }
+            if (eacBase != null) {
+                if (partNum != null) {
+                    boolean folderMatchesPart = baseFolder.equals(eacBase + "-p" + partNum)
+                            || baseFolder.equals(eacBase + "-parte-" + partNum)
+                            || (baseFolder.contains(eacBase) && (baseFolder.contains("p" + partNum) || baseFolder.contains("parte-" + partNum)));
+                    String fileSlug = toSlug(u.getOriginalName());
+                    boolean fileMatchesPart = fileSlug.contains(eacBase) && (fileSlug.contains("part-" + partNum) || fileSlug.contains("parte-" + partNum) || fileSlug.contains("p" + partNum));
+                    if (folderMatchesPart || fileMatchesPart) return true;
+                    return baseFolder.equals(eacBase) && !fileSlug.contains("part");
+                }
+                return baseFolder.equals(eacBase) || baseFolder.startsWith(eacBase + "-");
+            }
             return true;
         });
     }
