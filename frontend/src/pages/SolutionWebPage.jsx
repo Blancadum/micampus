@@ -4,6 +4,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import FlashcardDeck, { parseFlashcards } from '../components/subject/FlashcardDeck.jsx';
 import StudyGuideViewer from '../components/subject/StudyGuideViewer.jsx';
+import { getSubjectUrl } from '../utils/subjectRoutes';
 
 const toSlug = (s) => (s || '')
   .toLowerCase()
@@ -40,6 +41,7 @@ export default function SolutionWebPage() {
   const [chatMessages, setChatMessages] = useState([]);
   const [chatOpen, setChatOpen] = useState(true);
   const [activeStudio, setActiveStudio] = useState(null);
+  const [bibliotecaUrl, setBibliotecaUrl] = useState('');
   const chatEndRef = useRef(null);
 
   const parseJsonSafe = async (res) => {
@@ -95,6 +97,9 @@ export default function SolutionWebPage() {
           toSlug(s.title) === subjectSlug
         );
         const resolvedSId = stateSId || matchedSubject?.id || subjectSlug;
+        if (matchedSubject) {
+          setBibliotecaUrl(`${getSubjectUrl(matchedSubject, data.groups || [])}/biblioteca`);
+        }
 
         let matchedUpload = stateUId
           ? uploads.find((u) => u.id === stateUId)
@@ -321,6 +326,19 @@ export default function SolutionWebPage() {
             >
               📄 PDF original
             </a>
+          )}
+          {bibliotecaUrl && (
+            <button
+              type="button"
+              onClick={() => navigate(bibliotecaUrl)}
+              style={{
+                padding: '0.5rem 0.85rem', borderRadius: '10px',
+                border: '1px solid rgba(37, 99, 235, 0.35)', background: 'rgba(37, 99, 235, 0.08)',
+                color: '#1d4ed8', fontWeight: 700, fontSize: '0.84rem', cursor: 'pointer'
+              }}
+            >
+              📚 Enviar a la biblio
+            </button>
           )}
         </div>
       </div>
@@ -675,21 +693,39 @@ export default function SolutionWebPage() {
               display: 'flex', flexDirection: 'column', gap: '1rem'
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
               <h3 style={{ margin: 0, fontSize: '1.1rem', color: 'var(--text-title)' }}>
                 {activeStudio.type === 'flashcards' ? '🃏' : '📝'} {activeStudio.title}
               </h3>
-              <button
-                type="button"
-                onClick={() => setActiveStudio(null)}
-                style={{
-                  padding: '0.35rem 0.7rem', borderRadius: '8px',
-                  border: '1px solid var(--border-subtle)', background: 'var(--bg-subtle)',
-                  color: 'var(--text-title)', fontWeight: 700, cursor: 'pointer'
-                }}
-              >
-                ✕
-              </button>
+              <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
+                {bibliotecaUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveStudio(null);
+                      navigate(bibliotecaUrl);
+                    }}
+                    style={{
+                      padding: '0.35rem 0.75rem', borderRadius: '8px',
+                      border: 'none', background: '#2563eb',
+                      color: '#fff', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer'
+                    }}
+                  >
+                    📚 Enviar a la biblio
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveStudio(null)}
+                  style={{
+                    padding: '0.35rem 0.7rem', borderRadius: '8px',
+                    border: '1px solid var(--border-subtle)', background: 'var(--bg-subtle)',
+                    color: 'var(--text-title)', fontWeight: 700, cursor: 'pointer'
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
             </div>
             {activeStudio.type === 'flashcards' ? (
               <FlashcardDeck cards={activeStudio.cards || []} title={activeStudio.title} />
