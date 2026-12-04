@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Routes, Route, useLocation } from 'react-router-dom';
 
 const Home = lazy(() => import('./Home.jsx'));
 const ScriptsCenterPage = lazy(() => import('./pages/ScriptsCenterPage.jsx'));
@@ -107,7 +107,7 @@ function AppContent() {
         <Routes>
           {/* Inicio */}
           <Route path="/" element={<Home />} />
-          <Route path="/login" element={<LoginPage hasUsers={authState.hasUsers} allowBack={!authState.authRequired || authState.authenticated} onSuccess={() => { clearUserSessionCaches(); checkAuth(); window.location.href = '/'; }} />} />
+          <Route path="/login" element={authState.authenticated ? <Navigate to="/" replace /> : <LoginPage hasUsers={authState.hasUsers} allowBack={!authState.authRequired} onSuccess={() => { clearUserSessionCaches(); checkAuth(); window.location.href = '/'; }} />} />
 
           {/* Scripts Java, Radar de Entregas, Configuración y Asignaturas Dinámicas */}
           <Route path="/scripts" element={<ScriptsCenterPage />} />
