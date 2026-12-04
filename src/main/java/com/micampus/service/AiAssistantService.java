@@ -630,6 +630,18 @@ public class AiAssistantService {
                                 .append(" | Publicación solución/nota: ").append(t.getGradeDate()).append("\n");
                     });
 
+            if (!db.getUploads().isEmpty()) {
+                sb.append("\nARCHIVOS, ENTREGAS Y SOLUCIONES SUBIDAS:\n");
+                db.getUploads().forEach(u -> {
+                    if (!isBlank(u.getOwnerId()) && !isBlank(ownerId) && !ownerId.equals(u.getOwnerId())) return;
+                    String sub = subjectNames.getOrDefault(u.getSubjectId(), "General");
+                    String folder = !isBlank(u.getFolder()) ? u.getFolder() : "otros";
+                    String tipo = folder.toLowerCase().endsWith("-solucion") ? "Solución subida" : "Entrega/Archivo subido";
+                    sb.append("- [").append(sub).append("] ").append(tipo)
+                            .append(" (").append(folder).append("): ").append(u.getOriginalName()).append("\n");
+                });
+            }
+
             if (!db.getLessons().isEmpty()) {
                 sb.append("\nTEMARIO / LECCIONES (muestra):\n");
                 db.getLessons().stream().limit(25).forEach(l -> {
