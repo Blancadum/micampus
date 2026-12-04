@@ -6,6 +6,7 @@ const ScriptsCenterPage = lazy(() => import('./pages/ScriptsCenterPage.jsx'));
 const CalendarRadarPage = lazy(() => import('./pages/CalendarRadarPage.jsx'));
 const DynamicSubjectPage = lazy(() => import('./pages/DynamicSubjectPage.jsx'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage.jsx'));
+const SolutionWebPage = lazy(() => import('./pages/SolutionWebPage.jsx'));
 const LoginPage = lazy(() => import('./pages/LoginPage.jsx'));
 import Header from './components/layout/Header.jsx';
 import GlobalToDo from './components/layout/GlobalToDo.jsx';
@@ -113,6 +114,7 @@ function AppContent() {
           <Route path="/scripts" element={<ScriptsCenterPage />} />
           <Route path="/radar" element={<CalendarRadarPage />} />
           <Route path="/configuracion" element={<SettingsPage />} />
+          <Route path="/solucion/:subjectId/:uploadId" element={<SolutionWebPage />} />
           <Route path="/asignatura/:id" element={<DynamicSubjectPage />} />
           <Route path="/ioc/despliegue" element={<DynamicSubjectPage />} />
           <Route path="/ioc/entornos" element={<DynamicSubjectPage />} />
