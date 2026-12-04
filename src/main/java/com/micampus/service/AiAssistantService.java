@@ -824,12 +824,17 @@ public class AiAssistantService {
             try {
                 JsonNode root = sendJson("POST",
                         "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + apiKey,
-                        Map.of(), payload, 20);
+                        Map.of(), payload, 45);
                 return root.path("candidates").path(0).path("content").path("parts").path(0).path("text").asText("");
             } catch (IOException ex) {
                 lastError = ex;
-                String msg = ex.getMessage() != null ? ex.getMessage() : "";
-                if (!msg.contains("(503)") && !msg.contains("(429)") && !msg.contains("(404)")) {
+                String msg = ex.getMessage() != null ? ex.getMessage().toLowerCase() : "";
+                boolean retryable = ex instanceof java.net.http.HttpTimeoutException
+                        || msg.contains("timed out")
+                        || msg.contains("(503)")
+                        || msg.contains("(429)")
+                        || msg.contains("(404)");
+                if (!retryable) {
                     throw ex;
                 }
             }
