@@ -36,6 +36,7 @@ export default function SolutionWebPage() {
   const [question, setQuestion] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
   const [chatMessages, setChatMessages] = useState([]);
+  const [chatOpen, setChatOpen] = useState(true);
   const chatEndRef = useRef(null);
 
   const parseJsonSafe = async (res) => {
@@ -360,41 +361,104 @@ export default function SolutionWebPage() {
         )}
       </section>
 
-      {markdown && (
-        <section style={{
-          background: 'var(--bg-card)', border: '1px solid var(--border-subtle)',
-          borderRadius: '16px', padding: '1.25rem 1.5rem',
-          display: 'flex', flexDirection: 'column', gap: '0.85rem'
+      {markdown && !chatOpen && (
+        <button
+          type="button"
+          onClick={() => setChatOpen(true)}
+          style={{
+            position: 'fixed',
+            right: '1.25rem',
+            bottom: '1.25rem',
+            zIndex: 1200,
+            padding: '0.75rem 1.15rem',
+            borderRadius: '999px',
+            border: 'none',
+            background: '#2563eb',
+            color: '#fff',
+            fontWeight: 700,
+            fontSize: '0.9rem',
+            boxShadow: '0 10px 28px rgba(37, 99, 235, 0.35)',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.45rem'
+          }}
+        >
+          <span>💬 Chat IA</span>
+          {chatMessages.length > 0 && (
+            <span style={{
+              background: 'rgba(255,255,255,0.22)',
+              borderRadius: '999px',
+              padding: '0.1rem 0.45rem',
+              fontSize: '0.75rem'
+            }}>
+              {chatMessages.length}
+            </span>
+          )}
+        </button>
+      )}
+
+      {markdown && chatOpen && (
+        <aside style={{
+          position: 'fixed',
+          right: '1.25rem',
+          bottom: '1.25rem',
+          width: 'min(420px, calc(100vw - 2rem))',
+          maxHeight: '72vh',
+          zIndex: 1200,
+          background: 'var(--bg-card)',
+          border: '1px solid var(--border-subtle)',
+          borderRadius: '18px',
+          padding: '1rem 1.1rem',
+          boxShadow: '0 18px 48px rgba(15, 23, 42, 0.22)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.7rem'
         }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <h2 style={{ margin: 0, fontSize: '1.05rem', color: 'var(--text-title)' }}>
-              💬 Chat con la IA sobre esta solución
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+            <h2 style={{ margin: 0, fontSize: '0.98rem', color: 'var(--text-title)' }}>
+              💬 Chat IA sobre esta solución
             </h2>
-            {chatMessages.length > 0 && (
+            <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+              {chatMessages.length > 0 && (
+                <button
+                  type="button"
+                  disabled={aiBusy}
+                  onClick={() => setChatMessages([])}
+                  title="Limpiar chat"
+                  style={{
+                    padding: '0.25rem 0.5rem', borderRadius: '8px',
+                    border: '1px solid var(--border-subtle)', background: 'var(--bg-subtle)',
+                    color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer'
+                  }}
+                >
+                  🗑️
+                </button>
+              )}
               <button
                 type="button"
-                disabled={aiBusy}
-                onClick={() => setChatMessages([])}
+                onClick={() => setChatOpen(false)}
+                title="Minimizar chat"
                 style={{
-                  padding: '0.3rem 0.65rem', borderRadius: '8px',
+                  padding: '0.25rem 0.55rem', borderRadius: '8px',
                   border: '1px solid var(--border-subtle)', background: 'var(--bg-subtle)',
-                  color: 'var(--text-muted)', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer'
+                  color: 'var(--text-title)', fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer'
                 }}
               >
-                🗑️ Limpiar chat
+                —
               </button>
-            )}
+            </div>
           </div>
 
           <div style={{
-            display: 'flex', flexDirection: 'column', gap: '0.65rem',
-            maxHeight: '460px', overflowY: 'auto', padding: '0.75rem',
+            display: 'flex', flexDirection: 'column', gap: '0.6rem',
+            flex: 1, minHeight: '140px', maxHeight: '320px', overflowY: 'auto', padding: '0.65rem',
             borderRadius: '12px', background: 'var(--bg-page)',
             border: '1px solid var(--border-subtle)'
           }}>
             {chatMessages.length === 0 && !aiBusy && (
-              <div style={{ fontSize: '0.86rem', color: 'var(--text-muted)', textAlign: 'center', padding: '0.75rem 0.5rem' }}>
-                Pregúntame cualquier duda sobre esta solución, pídeme resúmenes, flashcards o un cuestionario personalizado.
+              <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', textAlign: 'center', padding: '0.6rem 0.4rem' }}>
+                Pregúntame cualquier duda, pídeme resúmenes, flashcards o un cuestionario. Lo generado se guarda en <strong>✨ Generadas</strong>.
               </div>
             )}
             {chatMessages.map((msg, idx) => (
@@ -402,16 +466,16 @@ export default function SolutionWebPage() {
                 key={idx}
                 style={{
                   alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
-                  maxWidth: msg.role === 'user' ? '82%' : '92%',
-                  padding: '0.75rem 1rem',
+                  maxWidth: msg.role === 'user' ? '85%' : '94%',
+                  padding: '0.6rem 0.85rem',
                   borderRadius: msg.role === 'user' ? '14px 14px 4px 14px' : '14px 14px 14px 4px',
                   background: msg.role === 'user'
                     ? '#2563eb'
                     : (msg.isError ? 'rgba(239, 68, 68, 0.1)' : 'var(--bg-card)'),
                   color: msg.role === 'user' ? '#fff' : (msg.isError ? '#b91c1c' : 'var(--text-main)'),
                   border: msg.role === 'user' ? 'none' : '1px solid var(--border-subtle)',
-                  fontSize: '0.9rem',
-                  lineHeight: 1.55
+                  fontSize: '0.85rem',
+                  lineHeight: 1.5
                 }}
               >
                 {msg.role === 'user' ? (
@@ -424,9 +488,9 @@ export default function SolutionWebPage() {
             {aiBusy && (
               <div style={{
                 alignSelf: 'flex-start',
-                padding: '0.7rem 1rem', borderRadius: '14px 14px 14px 4px',
+                padding: '0.6rem 0.85rem', borderRadius: '14px 14px 14px 4px',
                 background: 'rgba(37, 99, 235, 0.08)', border: '1px solid rgba(37, 99, 235, 0.25)',
-                color: '#1d4ed8', fontSize: '0.88rem', fontWeight: 600
+                color: '#1d4ed8', fontSize: '0.84rem', fontWeight: 600
               }}>
                 ⏳ Ok, procesando petición...
               </div>
@@ -434,53 +498,53 @@ export default function SolutionWebPage() {
             <div ref={chatEndRef} />
           </div>
 
-          <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
             {[
-              'Resúmeme los conceptos clave y errores típicos de esta solución.',
-              'Explícame paso a paso las respuestas más difíciles.',
-              'Crea 5 preguntas trampa de repaso basadas en esto.',
+              { label: '✨ Resumir', prompt: 'Resúmeme los conceptos clave y errores típicos de esta solución.' },
+              { label: '🃏 Flashcards', prompt: 'Convierte esto en tarjetas de estudio (flashcards) pregunta/respuesta.' },
+              { label: '🎯 5 trampa', prompt: 'Crea 5 preguntas trampa de repaso basadas en esto.' },
             ].map((preset) => (
               <button
-                key={preset}
+                key={preset.label}
                 type="button"
                 disabled={aiBusy}
-                onClick={() => handleAsk(preset)}
+                onClick={() => handleAsk(preset.prompt)}
                 style={{
-                  padding: '0.35rem 0.75rem', borderRadius: '999px',
+                  padding: '0.28rem 0.65rem', borderRadius: '999px',
                   border: '1px solid var(--border-subtle)', background: 'var(--bg-subtle)',
-                  color: 'var(--text-title)', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer'
+                  color: 'var(--text-title)', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer'
                 }}
               >
-                ✨ {preset}
+                {preset.label}
               </button>
             ))}
           </div>
 
-          <form onSubmit={(e) => { e.preventDefault(); handleAsk(); }} style={{ display: 'flex', gap: '0.5rem' }}>
+          <form onSubmit={(e) => { e.preventDefault(); handleAsk(); }} style={{ display: 'flex', gap: '0.45rem' }}>
             <input
               type="text"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
-              placeholder="Escribe tu mensaje en el chat (ej. hazme un cuestionario con esto)..."
+              placeholder="Escribe en el chat..."
               style={{
-                flex: 1, padding: '0.65rem 0.9rem', borderRadius: '10px',
+                flex: 1, minWidth: 0, padding: '0.55rem 0.8rem', borderRadius: '10px',
                 border: '1px solid var(--border-subtle)', background: 'var(--bg-page)',
-                color: 'var(--text-title)', fontSize: '0.88rem'
+                color: 'var(--text-title)', fontSize: '0.85rem'
               }}
             />
             <button
               type="submit"
               disabled={aiBusy || !question.trim()}
               style={{
-                padding: '0.65rem 1.15rem', borderRadius: '10px', border: 'none',
-                background: '#2563eb', color: '#fff', fontWeight: 700, fontSize: '0.86rem',
+                padding: '0.55rem 0.95rem', borderRadius: '10px', border: 'none',
+                background: '#2563eb', color: '#fff', fontWeight: 700, fontSize: '0.84rem',
                 cursor: aiBusy ? 'wait' : 'pointer'
               }}
             >
-              {aiBusy ? '⏳...' : 'Enviar'}
+              {aiBusy ? '⏳' : 'Enviar'}
             </button>
           </form>
-        </section>
+        </aside>
       )}
     </main>
   );
