@@ -31,6 +31,7 @@ public class FileCompressionService {
 
     private static final int MAX_IMAGE_WIDTH = 1600;
     private static final float JPEG_QUALITY = 0.78f;
+    private static final int PDF_COMPRESSION_THRESHOLD_BYTES = 15 * 1024 * 1024;
 
     public byte[] compressIfBeneficial(String filename, byte[] originalBytes) {
         if (originalBytes == null || originalBytes.length == 0 || filename == null) {
@@ -40,6 +41,9 @@ public class FileCompressionService {
         try {
             byte[] candidate = null;
             if (lower.endsWith(".pdf")) {
+                if (originalBytes.length <= PDF_COMPRESSION_THRESHOLD_BYTES) {
+                    return originalBytes;
+                }
                 candidate = compressPdf(originalBytes);
             } else if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
                 candidate = compressImage(originalBytes, "jpeg", true);
