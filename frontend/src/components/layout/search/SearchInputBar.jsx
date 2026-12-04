@@ -47,7 +47,17 @@ export default function SearchInputBar({
       
       <input 
         ref={inputRef}
-        type="text"
+        id="campus-global-search"
+        name="campus_global_search"
+        type="search"
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        data-lpignore="true"
+        data-1p-ignore="true"
+        data-bwignore="true"
+        data-form-type="other"
         value={query}
         onChange={(e) => {
           onEnsureIndexLoaded();
