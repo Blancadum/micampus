@@ -288,26 +288,69 @@ export default function EacCard({
             />
           </label>
 
-          <label style={{
-            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem',
-            width: '100%', boxSizing: 'border-box', textAlign: 'center',
-            padding: '0.5rem 0.45rem', borderRadius: '8px',
-            border: '1px dashed #8b5cf6', background: 'rgba(139, 92, 246, 0.08)',
-            color: '#7c3aed', fontWeight: 700, fontSize: '0.79rem', cursor: 'pointer',
-            whiteSpace: 'nowrap'
-          }}>
-            {uploadingTaskId === `${task.id}-sol` ? '⏳ Subiendo...' : (solutionUploads.length > 0 ? '✅ Solución subida' : '📥 Subir solución')}
-            <input
-              type="file"
-              hidden
-              disabled={uploadingTaskId === task.id || uploadingTaskId === `${task.id}-sol`}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = '';
-                handleUpload(file, solutionFolderKey, `${task.id}-sol`);
-              }}
-            />
-          </label>
+          {solutionUploads.length > 0 && uploadingTaskId !== `${task.id}-sol` ? (
+            <div style={{ display: 'flex', gap: '0.25rem', width: '100%' }}>
+              <a
+                href={mySolutionUrl}
+                target="_blank"
+                rel="noreferrer"
+                title={`Ver PDF subido: ${solutionUploads[0].originalName}`}
+                style={{
+                  flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem',
+                  boxSizing: 'border-box', textAlign: 'center',
+                  padding: '0.5rem 0.45rem', borderRadius: '8px',
+                  border: '1px solid rgba(139, 92, 246, 0.4)', background: 'rgba(139, 92, 246, 0.08)',
+                  color: '#7c3aed', fontWeight: 700, fontSize: '0.79rem', cursor: 'pointer',
+                  textDecoration: 'none', whiteSpace: 'nowrap'
+                }}
+              >
+                ✅ Solución subida
+              </a>
+              <label
+                title="Volver a subir / reemplazar solución PDF"
+                style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  padding: '0.5rem 0.55rem', borderRadius: '8px',
+                  border: '1px dashed #8b5cf6', background: 'rgba(139, 92, 246, 0.08)',
+                  color: '#7c3aed', fontWeight: 700, fontSize: '0.79rem', cursor: 'pointer',
+                  flexShrink: 0
+                }}
+              >
+                🔄
+                <input
+                  type="file"
+                  hidden
+                  disabled={uploadingTaskId === task.id || uploadingTaskId === `${task.id}-sol`}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    handleUpload(file, solutionFolderKey, `${task.id}-sol`);
+                  }}
+                />
+              </label>
+            </div>
+          ) : (
+            <label style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem',
+              width: '100%', boxSizing: 'border-box', textAlign: 'center',
+              padding: '0.5rem 0.45rem', borderRadius: '8px',
+              border: '1px dashed #8b5cf6', background: 'rgba(139, 92, 246, 0.08)',
+              color: '#7c3aed', fontWeight: 700, fontSize: '0.79rem', cursor: 'pointer',
+              whiteSpace: 'nowrap'
+            }}>
+              {uploadingTaskId === `${task.id}-sol` ? '⏳ Subiendo...' : '📥 Subir solución'}
+              <input
+                type="file"
+                hidden
+                disabled={uploadingTaskId === task.id || uploadingTaskId === `${task.id}-sol`}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  handleUpload(file, solutionFolderKey, `${task.id}-sol`);
+                }}
+              />
+            </label>
+          )}
         </div>
 
         {(taskUploads.length > 0 || solutionUploads.length > 0) && (
