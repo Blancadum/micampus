@@ -18,10 +18,18 @@ export default function EacCard({
   onReload,
 }) {
   const isDone = task.status === 'done';
+  const toFolderSlug = (s) => (s || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
   const folderKey = matchedEac?.id ? matchedEac.id.toUpperCase() : (task.title || 'entregas').slice(0, 32);
   const solutionFolderKey = `${folderKey}-solucion`;
-  const taskUploads = uploads.filter((u) => (u.folder || '').toLowerCase() === folderKey.toLowerCase());
-  const solutionUploads = uploads.filter((u) => (u.folder || '').toLowerCase() === solutionFolderKey.toLowerCase());
+  const folderSlug = toFolderSlug(folderKey);
+  const solutionSlug = toFolderSlug(solutionFolderKey);
+  const taskUploads = uploads.filter((u) => toFolderSlug(u.folder) === folderSlug);
+  const solutionUploads = uploads.filter((u) => toFolderSlug(u.folder) === solutionSlug);
   const acWeight = getAcWeightLabel(task, matchedEac);
   const uploadedSolutionUrl = solutionUploads.length > 0
     ? `/api/uploads/${subjectId}/${solutionUploads[0].storedName}`
