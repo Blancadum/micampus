@@ -23,6 +23,11 @@ export default function EacCard({
   const taskUploads = uploads.filter((u) => (u.folder || '').toLowerCase() === folderKey.toLowerCase());
   const solutionUploads = uploads.filter((u) => (u.folder || '').toLowerCase() === solutionFolderKey.toLowerCase());
   const acWeight = getAcWeightLabel(task, matchedEac);
+  const uploadedSolutionUrl = solutionUploads.length > 0
+    ? `/api/uploads/${subjectId}/${solutionUploads[0].storedName}`
+    : null;
+  const downloadHref = uploadedSolutionUrl || matchedEac?.solutionUrl || matchedEac?.enunciatUrl || null;
+  const downloadIsSolution = Boolean(uploadedSolutionUrl || matchedEac?.solutionUrl);
 
   const handleUpload = async (file, targetFolder, uploadKey) => {
     if (!file) return;
@@ -137,10 +142,10 @@ export default function EacCard({
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-        {(matchedEac || matchedEac?.enunciatUrl) && (
+        {(matchedEac || downloadHref) && (
           <div style={{
             display: 'grid',
-            gridTemplateColumns: (matchedEac && matchedEac?.enunciatUrl) ? '1fr 1fr' : '1fr',
+            gridTemplateColumns: (matchedEac && downloadHref) ? '1fr 1fr' : '1fr',
             gap: '0.45rem'
           }}>
             {matchedEac && (
@@ -157,11 +162,13 @@ export default function EacCard({
                 📖 Tutorial
               </button>
             )}
-            {matchedEac?.enunciatUrl && (
+            {downloadHref && (
               <a
-                href={matchedEac.enunciatUrl}
-                target="_blank"
-                rel="noreferrer"
+                href={downloadHref}
+                target={uploadedSolutionUrl ? undefined : '_blank'}
+                rel={uploadedSolutionUrl ? undefined : 'noreferrer'}
+                download={uploadedSolutionUrl ? solutionUploads[0].originalName : undefined}
+                title={downloadIsSolution ? 'Descargar solución' : 'Descargar enunciado'}
                 style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   width: '100%', boxSizing: 'border-box', textAlign: 'center',
@@ -171,7 +178,7 @@ export default function EacCard({
                   whiteSpace: 'nowrap'
                 }}
               >
-                📄 Descargar
+                {downloadIsSolution ? '📄 Descargar sol.' : '📄 Descargar'}
               </a>
             )}
           </div>
