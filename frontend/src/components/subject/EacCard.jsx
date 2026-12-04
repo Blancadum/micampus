@@ -203,7 +203,7 @@ export default function EacCard({
             color: accent, fontWeight: 700, fontSize: '0.79rem', cursor: 'pointer',
             whiteSpace: 'nowrap'
           }}>
-            {uploadingTaskId === task.id ? '⏳ Subiendo...' : '📤 Subir entrega'}
+            {uploadingTaskId === task.id ? '⏳ Subiendo...' : (taskUploads.length > 0 ? '✅ Entrega subida' : '📤 Subir entrega')}
             <input
               type="file"
               hidden
@@ -224,7 +224,7 @@ export default function EacCard({
             color: '#7c3aed', fontWeight: 700, fontSize: '0.79rem', cursor: 'pointer',
             whiteSpace: 'nowrap'
           }}>
-            {uploadingTaskId === `${task.id}-sol` ? '⏳ Subiendo...' : '📥 Subir solución'}
+            {uploadingTaskId === `${task.id}-sol` ? '⏳ Subiendo...' : (solutionUploads.length > 0 ? '✅ Solución subida' : '📥 Subir solución')}
             <input
               type="file"
               hidden
