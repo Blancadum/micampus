@@ -22,9 +22,8 @@ export default function SolutionWebPage() {
   const [quizResult, setQuizResult] = useState(null);
   const [question, setQuestion] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
-  const [aiAnswer, setAiAnswer] = useState('');
-  const [showAiAnswer, setShowAiAnswer] = useState(false);
-  const aiResultRef = useRef(null);
+  const [chatMessages, setChatMessages] = useState([]);
+  const chatEndRef = useRef(null);
 
   const parseJsonSafe = async (res) => {
     const raw = await res.text();
@@ -98,26 +97,32 @@ export default function SolutionWebPage() {
 
   const handleAsk = async (promptText) => {
     const q = (promptText ?? question).trim();
-    if (!q) return;
+    if (!q || aiBusy) return;
+    const historySnapshot = chatMessages.map(({ role, content }) => ({ role, content }));
+    setChatMessages((prev) => [...prev, { role: 'user', content: q }]);
+    if (!promptText) setQuestion('');
     setAiBusy(true);
     setError('');
-    setShowAiAnswer(false);
-    setAiAnswer('');
+    setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50);
     try {
       const res = await fetch(`/api/uploads/${subjectId}/${uploadId}/ask`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: q }),
+        body: JSON.stringify({ question: q, history: historySnapshot }),
       });
       const data = await parseJsonSafe(res);
       if (!res.ok) {
-        setError(data.error || `No se pudo consultar la IA (HTTP ${res.status}).`);
+        const errMsg = data.error || `No se pudo consultar la IA (HTTP ${res.status}).`;
+        setError(errMsg);
+        setChatMessages((prev) => [...prev, { role: 'assistant', content: `⚠️ ${errMsg}`, isError: true }]);
       } else {
-        setAiAnswer(data.answer || '');
-        if (!promptText) setQuestion('');
+        setChatMessages((prev) => [...prev, { role: 'assistant', content: data.answer || '' }]);
       }
+      setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 80);
     } catch (e) {
-      setError(`Error al consultar IA: ${e.message}`);
+      const errMsg = `Error al consultar IA: ${e.message}`;
+      setError(errMsg);
+      setChatMessages((prev) => [...prev, { role: 'assistant', content: `⚠️ ${errMsg}`, isError: true }]);
     } finally {
       setAiBusy(false);
     }
@@ -285,11 +290,76 @@ export default function SolutionWebPage() {
         <section style={{
           background: 'var(--bg-card)', border: '1px solid var(--border-subtle)',
           borderRadius: '16px', padding: '1.25rem 1.5rem',
-          display: 'flex', flexDirection: 'column', gap: '0.75rem'
+          display: 'flex', flexDirection: 'column', gap: '0.85rem'
         }}>
-          <h2 style={{ margin: 0, fontSize: '1.05rem', color: 'var(--text-title)' }}>
-            🤖 Trabajar esta solución con IA
-          </h2>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <h2 style={{ margin: 0, fontSize: '1.05rem', color: 'var(--text-title)' }}>
+              💬 Chat con la IA sobre esta solución
+            </h2>
+            {chatMessages.length > 0 && (
+              <button
+                type="button"
+                disabled={aiBusy}
+                onClick={() => setChatMessages([])}
+                style={{
+                  padding: '0.3rem 0.65rem', borderRadius: '8px',
+                  border: '1px solid var(--border-subtle)', background: 'var(--bg-subtle)',
+                  color: 'var(--text-muted)', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer'
+                }}
+              >
+                🗑️ Limpiar chat
+              </button>
+            )}
+          </div>
+
+          <div style={{
+            display: 'flex', flexDirection: 'column', gap: '0.65rem',
+            maxHeight: '460px', overflowY: 'auto', padding: '0.75rem',
+            borderRadius: '12px', background: 'var(--bg-page)',
+            border: '1px solid var(--border-subtle)'
+          }}>
+            {chatMessages.length === 0 && !aiBusy && (
+              <div style={{ fontSize: '0.86rem', color: 'var(--text-muted)', textAlign: 'center', padding: '0.75rem 0.5rem' }}>
+                Pregúntame cualquier duda sobre esta solución, pídeme resúmenes, flashcards o un cuestionario personalizado.
+              </div>
+            )}
+            {chatMessages.map((msg, idx) => (
+              <div
+                key={idx}
+                style={{
+                  alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
+                  maxWidth: msg.role === 'user' ? '82%' : '92%',
+                  padding: '0.75rem 1rem',
+                  borderRadius: msg.role === 'user' ? '14px 14px 4px 14px' : '14px 14px 14px 4px',
+                  background: msg.role === 'user'
+                    ? '#2563eb'
+                    : (msg.isError ? 'rgba(239, 68, 68, 0.1)' : 'var(--bg-card)'),
+                  color: msg.role === 'user' ? '#fff' : (msg.isError ? '#b91c1c' : 'var(--text-main)'),
+                  border: msg.role === 'user' ? 'none' : '1px solid var(--border-subtle)',
+                  fontSize: '0.9rem',
+                  lineHeight: 1.55
+                }}
+              >
+                {msg.role === 'user' ? (
+                  <div style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</div>
+                ) : (
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
+                )}
+              </div>
+            ))}
+            {aiBusy && (
+              <div style={{
+                alignSelf: 'flex-start',
+                padding: '0.7rem 1rem', borderRadius: '14px 14px 14px 4px',
+                background: 'rgba(37, 99, 235, 0.08)', border: '1px solid rgba(37, 99, 235, 0.25)',
+                color: '#1d4ed8', fontSize: '0.88rem', fontWeight: 600
+              }}>
+                ⏳ Ok, procesando petición...
+              </div>
+            )}
+            <div ref={chatEndRef} />
+          </div>
+
           <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
             {[
               'Resúmeme los conceptos clave y errores típicos de esta solución.',
@@ -311,14 +381,15 @@ export default function SolutionWebPage() {
               </button>
             ))}
           </div>
+
           <form onSubmit={(e) => { e.preventDefault(); handleAsk(); }} style={{ display: 'flex', gap: '0.5rem' }}>
             <input
               type="text"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
-              placeholder="Pídele algo a la IA sobre esta solución (ej. convierte esto en flashcards)..."
+              placeholder="Escribe tu mensaje en el chat (ej. hazme un cuestionario con esto)..."
               style={{
-                flex: 1, padding: '0.6rem 0.85rem', borderRadius: '10px',
+                flex: 1, padding: '0.65rem 0.9rem', borderRadius: '10px',
                 border: '1px solid var(--border-subtle)', background: 'var(--bg-page)',
                 color: 'var(--text-title)', fontSize: '0.88rem'
               }}
@@ -327,7 +398,7 @@ export default function SolutionWebPage() {
               type="submit"
               disabled={aiBusy || !question.trim()}
               style={{
-                padding: '0.6rem 1.1rem', borderRadius: '10px', border: 'none',
+                padding: '0.65rem 1.15rem', borderRadius: '10px', border: 'none',
                 background: '#2563eb', color: '#fff', fontWeight: 700, fontSize: '0.86rem',
                 cursor: aiBusy ? 'wait' : 'pointer'
               }}
@@ -335,53 +406,6 @@ export default function SolutionWebPage() {
               {aiBusy ? '⏳...' : 'Enviar'}
             </button>
           </form>
-          {aiBusy && (
-            <div style={{
-              padding: '0.75rem 1rem', borderRadius: '10px',
-              background: 'rgba(37, 99, 235, 0.08)', border: '1px solid rgba(37, 99, 235, 0.25)',
-              color: '#1d4ed8', fontSize: '0.88rem', fontWeight: 600
-            }}>
-              ⏳ Ok, procesando petición...
-            </div>
-          )}
-          {!aiBusy && aiAnswer && (
-            <div style={{
-              padding: '0.75rem 1rem', borderRadius: '10px',
-              background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)',
-              color: '#065f46', fontSize: '0.88rem', fontWeight: 600,
-              display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem'
-            }}>
-              <span>✅ ¡Listo! Respuesta generada.</span>
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !showAiAnswer;
-                  setShowAiAnswer(next);
-                  if (next) {
-                    setTimeout(() => aiResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50);
-                  }
-                }}
-                style={{
-                  padding: '0.4rem 0.85rem', borderRadius: '8px', border: 'none',
-                  background: '#059669', color: '#fff', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer'
-                }}
-              >
-                {showAiAnswer ? '🔽 Ocultar resultado' : '👁️ Ver lo que ha generado'}
-              </button>
-            </div>
-          )}
-          {showAiAnswer && aiAnswer && (
-            <div
-              ref={aiResultRef}
-              style={{
-                padding: '1rem 1.15rem', borderRadius: '12px',
-                background: 'rgba(59, 130, 246, 0.06)', border: '1px solid rgba(59, 130, 246, 0.25)',
-                fontSize: '0.92rem', lineHeight: 1.6
-              }}
-            >
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{aiAnswer}</ReactMarkdown>
-            </div>
-          )}
         </section>
       )}
     </main>

@@ -551,15 +551,34 @@ public class CampusController {
         try {
             String markdown = loadOrGenerateWebSolution(ownerId, subjectId, upload, false);
             String snippet = markdown.length() > 18_000 ? markdown.substring(0, 18_000) : markdown;
+            StringBuilder historyBlock = new StringBuilder();
+            if (body != null && body.get("history") instanceof List<?> rawHistory && !rawHistory.isEmpty()) {
+                int start = Math.max(0, rawHistory.size() - 10);
+                for (int i = start; i < rawHistory.size(); i++) {
+                    if (rawHistory.get(i) instanceof Map<?, ?> msg) {
+                        String role = "assistant".equals(String.valueOf(msg.get("role"))) ? "Asistente" : "Estudiante";
+                        String content = msg.get("content") != null ? String.valueOf(msg.get("content")).trim() : "";
+                        if (!content.isEmpty()) {
+                            String trimmed = content.length() > 1500 ? content.substring(0, 1500) + "..." : content;
+                            historyBlock.append(role).append(": ").append(trimmed).append("\n\n");
+                        }
+                    }
+                }
+            }
             String prompt = """
-                    Trabajas sobre esta solución/documento de estudio (%s) convertida a web:
+                    Trabajas en un chat de estudio sobre esta solución/documento (%s) convertida a web:
                     %s
 
-                    PETICIÓN DEL ESTUDIANTE:
+                    %sPETICIÓN ACTUAL DEL ESTUDIANTE:
                     %s
 
-                    Responde en español, en Markdown claro y directo.
-                    """.formatted(upload.getOriginalName(), snippet, question);
+                    Responde en español, en Markdown claro y directo, manteniendo el hilo de la conversación.
+                    """.formatted(
+                    upload.getOriginalName(),
+                    snippet,
+                    historyBlock.length() > 0 ? "HISTORIAL RECIENTE DEL CHAT:\n" + historyBlock : "",
+                    question
+            );
             String answer = aiAssistantService.transformWithConfiguredAiForOwner(ownerId, "raw", prompt);
             return ResponseEntity.ok(Map.of("answer", answer));
         } catch (Exception e) {
