@@ -1539,6 +1539,19 @@ export default function DynamicSubjectPage() {
                 {item.label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => navigate(`${getSubjectUrl(subject, campus?.groups || [])}/biblioteca`)}
+              style={{
+                padding: '0.6rem 1.15rem', borderRadius: '12px',
+                border: '1px solid rgba(124, 58, 237, 0.35)',
+                background: 'rgba(124, 58, 237, 0.08)',
+                color: '#6d28d9',
+                fontWeight: 700, cursor: 'pointer'
+              }}
+            >
+              📚 Biblioteca NotebookLM
+            </button>
           </div>
         </div>
 
@@ -1610,6 +1623,19 @@ export default function DynamicSubjectPage() {
                 {item.label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => navigate(`${getSubjectUrl(subject, campus?.groups || [])}/biblioteca`)}
+              style={{
+                padding: '0.6rem 1.15rem', borderRadius: '12px',
+                border: '1px solid rgba(124, 58, 237, 0.35)',
+                background: 'rgba(124, 58, 237, 0.08)',
+                color: '#6d28d9',
+                fontWeight: 700, cursor: 'pointer'
+              }}
+            >
+              📚 Biblioteca NotebookLM
+            </button>
           </div>
         </div>
       )}

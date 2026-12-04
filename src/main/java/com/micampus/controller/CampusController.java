@@ -711,6 +711,220 @@ public class CampusController {
         return ResponseEntity.ok(Map.of("deleted", id));
     }
 
+    private String buildNotebookContext(String ownerId, String subjectId, List<String> uploadIds, List<String> lessonIds)
+            throws IOException, InterruptedException {
+        List<UploadedFile> allUploads = store.read(db -> db.getUploads().stream()
+                .filter(u -> subjectId.equals(u.getSubjectId()) && authService.matchesOwner(u.getOwnerId(), ownerId))
+                .toList());
+        List<Lesson> allLessons = store.read(db -> db.getLessons().stream()
+                .filter(l -> subjectId.equals(l.getSubjectId()) && authService.matchesOwner(l.getOwnerId(), ownerId))
+                .toList());
+
+        List<UploadedFile> selectedUploads = (uploadIds != null && !uploadIds.isEmpty())
+                ? allUploads.stream().filter(u -> uploadIds.contains(u.getId())).toList()
+                : ((lessonIds == null || lessonIds.isEmpty()) ? allUploads.stream().limit(4).toList() : List.of());
+        List<Lesson> selectedLessons = (lessonIds != null && !lessonIds.isEmpty())
+                ? allLessons.stream().filter(l -> lessonIds.contains(l.getId())).toList()
+                : List.of();
+
+        StringBuilder ctx = new StringBuilder();
+        for (UploadedFile u : selectedUploads) {
+            if (ctx.length() >= 28_000) break;
+            String text = loadOrGenerateWebSolution(ownerId, subjectId, u, false);
+            if (text != null && !text.isBlank()) {
+                ctx.append("=== FUENTE PDF: ").append(u.getOriginalName()).append(" ===\n")
+                   .append(text.length() > 10_000 ? text.substring(0, 10_000) : text)
+                   .append("\n\n");
+            }
+        }
+        for (Lesson l : selectedLessons) {
+            if (ctx.length() >= 28_000) break;
+            String content = l.getContent() != null ? l.getContent() : "";
+            if (!content.isBlank()) {
+                ctx.append("=== TEMARIO: ").append(l.getTitle()).append(" ===\n")
+                   .append(content.length() > 8_000 ? content.substring(0, 8_000) : content)
+                   .append("\n\n");
+            }
+        }
+        String result = ctx.toString().trim();
+        if (result.isEmpty()) {
+            throw new IllegalArgumentException("Selecciona al menos una fuente (PDF o tema) con contenido.");
+        }
+        return result.length() > 28_000 ? result.substring(0, 28_000) : result;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<String> toStringList(Object val) {
+        if (val instanceof List<?> list) {
+            return list.stream().map(String::valueOf).toList();
+        }
+        return List.of();
+    }
+
+    @PostMapping("/subjects/{subjectId}/notebook/ask")
+    public ResponseEntity<?> askSubjectNotebook(
+            @PathVariable String subjectId,
+            @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        String ownerId = authService.resolveRequestOwnerId(request);
+        String question = body != null && body.get("question") != null ? String.valueOf(body.get("question")).trim() : "";
+        if (question.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Escribe una pregunta."));
+        }
+        try {
+            String context = buildNotebookContext(
+                    ownerId,
+                    subjectId,
+                    toStringList(body.get("uploadIds")),
+                    toStringList(body.get("lessonIds"))
+            );
+            StringBuilder historyBlock = new StringBuilder();
+            if (body.get("history") instanceof List<?> rawHistory && !rawHistory.isEmpty()) {
+                int start = Math.max(0, rawHistory.size() - 10);
+                for (int i = start; i < rawHistory.size(); i++) {
+                    if (rawHistory.get(i) instanceof Map<?, ?> msg) {
+                        String role = "assistant".equals(String.valueOf(msg.get("role"))) ? "Asistente" : "Estudiante";
+                        String content = msg.get("content") != null ? String.valueOf(msg.get("content")).trim() : "";
+                        if (!content.isEmpty()) {
+                            String trimmed = content.length() > 1500 ? content.substring(0, 1500) + "..." : content;
+                            historyBlock.append(role).append(": ").append(trimmed).append("\n\n");
+                        }
+                    }
+                }
+            }
+            String prompt = """
+                    Eres un asistente estilo NotebookLM. Responde basándote ÚNICAMENTE en las fuentes seleccionadas de la biblioteca de la asignatura:
+                    %s
+
+                    %sPETICIÓN ACTUAL DEL ESTUDIANTE:
+                    %s
+
+                    Responde en español, en Markdown claro y bien estructurado, citando la fuente cuando sea útil.
+                    """.formatted(
+                    context,
+                    historyBlock.length() > 0 ? "HISTORIAL RECIENTE DEL CHAT:\n" + historyBlock : "",
+                    question
+            );
+            String answer = aiAssistantService.transformWithConfiguredAiForOwner(ownerId, "raw", prompt);
+            UploadedFile dummy = new UploadedFile();
+            dummy.setId("notebook");
+            dummy.setOriginalName("Biblioteca");
+            GeneratedActivity activity = saveGeneratedActivity(ownerId, subjectId, dummy, question, answer);
+            return ResponseEntity.ok(Map.of("answer", answer, "activityId", activity.getId()));
+        } catch (Exception e) {
+            return ResponseEntity.status(400).body(Map.of("error", e.getMessage() != null ? e.getMessage() : "Error al consultar la biblioteca."));
+        }
+    }
+
+    @PostMapping("/subjects/{subjectId}/notebook/studio")
+    public ResponseEntity<?> generateSubjectNotebookStudio(
+            @PathVariable String subjectId,
+            @RequestBody(required = false) Map<String, Object> body,
+            HttpServletRequest request) {
+        String ownerId = authService.resolveRequestOwnerId(request);
+        String type = body != null && body.get("type") != null
+                ? String.valueOf(body.get("type")).trim().toLowerCase(Locale.ROOT)
+                : "flashcards";
+        try {
+            String context = buildNotebookContext(
+                    ownerId,
+                    subjectId,
+                    toStringList(body != null ? body.get("uploadIds") : null),
+                    toStringList(body != null ? body.get("lessonIds") : null)
+            );
+            if ("flashcards".equals(type)) {
+                String prompt = """
+                        Eres un tutor experto estilo NotebookLM. A partir de las siguientes fuentes de la biblioteca, genera entre 10 y 15 tarjetas de estudio (flashcards) en español cubriendo los conceptos clave.
+                        Devuelve ÚNICAMENTE un array JSON válido (sin texto ni bloques markdown alrededor) con este formato exacto:
+                        [
+                          {
+                            "front": "Pregunta o concepto claro en el anverso",
+                            "back": "Respuesta precisa y fácil de recordar en el reverso"
+                          }
+                        ]
+
+                        FUENTES:
+                        %s
+                        """.formatted(context);
+                String raw = aiAssistantService.transformWithConfiguredAiForOwner(ownerId, "raw", prompt);
+                int start = raw.indexOf('[');
+                int end = raw.lastIndexOf(']');
+                if (start < 0 || end <= start) {
+                    throw new IOException("La IA no devolvió tarjetas en formato JSON válido.");
+                }
+                String jsonPart = raw.substring(start, end + 1);
+                List<Map<String, Object>> cards = objectMapper.readValue(jsonPart, new TypeReference<>() {});
+                if (cards.isEmpty()) {
+                    throw new IOException("No se generaron tarjetas de estudio.");
+                }
+                GeneratedActivity activity = new GeneratedActivity();
+                activity.setId(UUID.randomUUID().toString().substring(0, 8));
+                activity.setSubjectId(subjectId);
+                activity.setOwnerId(ownerId);
+                activity.setUploadId("notebook");
+                activity.setType("flashcards");
+                activity.setTitle("Flashcards · Biblioteca (" + cards.size() + ")");
+                activity.setPrompt("Generar flashcards desde Biblioteca");
+                activity.setContent(jsonPart);
+                activity.setCreatedAt(java.time.LocalDateTime.now().withNano(0).toString());
+                store.write(db -> db.getGeneratedActivities().add(0, activity));
+                return ResponseEntity.ok(Map.of("activity", activity, "cards", cards));
+            } else {
+                String prompt = """
+                        Eres un tutor experto estilo NotebookLM. A partir de las siguientes fuentes de la biblioteca, crea una Guía de Estudio estructurada en español en Markdown claro con:
+                        1. **Resumen ejecutivo** (3-5 puntos clave).
+                        2. **Conceptos esenciales y definiciones**.
+                        3. **Errores típicos a evitar en el examen**.
+                        4. **3 preguntas rápidas de autoevaluación** con su respuesta breve.
+
+                        FUENTES:
+                        %s
+                        """.formatted(context);
+                String content = aiAssistantService.transformWithConfiguredAiForOwner(ownerId, "raw", prompt);
+                GeneratedActivity activity = new GeneratedActivity();
+                activity.setId(UUID.randomUUID().toString().substring(0, 8));
+                activity.setSubjectId(subjectId);
+                activity.setOwnerId(ownerId);
+                activity.setUploadId("notebook");
+                activity.setType("resumen");
+                activity.setTitle("Guía de estudio · Biblioteca");
+                activity.setPrompt("Generar guía de estudio desde Biblioteca");
+                activity.setContent(content);
+                activity.setCreatedAt(java.time.LocalDateTime.now().withNano(0).toString());
+                store.write(db -> db.getGeneratedActivities().add(0, activity));
+                return ResponseEntity.ok(Map.of("activity", activity));
+            }
+        } catch (Exception e) {
+            return ResponseEntity.status(400).body(Map.of("error", e.getMessage() != null ? e.getMessage() : "No se pudo generar el recurso."));
+        }
+    }
+
+    @PostMapping("/subjects/{subjectId}/notebook/to-quiz")
+    public ResponseEntity<?> generateSubjectNotebookQuiz(
+            @PathVariable String subjectId,
+            @RequestBody(required = false) Map<String, Object> body,
+            HttpServletRequest request) {
+        String ownerId = authService.resolveRequestOwnerId(request);
+        try {
+            String context = buildNotebookContext(
+                    ownerId,
+                    subjectId,
+                    toStringList(body != null ? body.get("uploadIds") : null),
+                    toStringList(body != null ? body.get("lessonIds") : null)
+            );
+            String title = body != null && body.get("title") != null
+                    ? String.valueOf(body.get("title"))
+                    : "Quiz · Biblioteca";
+            int count = 8;
+            if (body != null && body.get("count") instanceof Number n) {
+                count = n.intValue();
+            }
+            return ResponseEntity.ok(quizService.generateAndSaveQuizFromText(subjectId, title, context, count, ownerId));
+        } catch (Exception e) {
+            return ResponseEntity.status(400).body(Map.of("error", e.getMessage() != null ? e.getMessage() : "No se pudo crear el cuestionario."));
+        }
+    }
+
     // --- HEALTH CHECK (Cloud / Keep-alive) ---
     @GetMapping("/health")
     public Map<String, Object> health() {

@@ -7,6 +7,7 @@ const CalendarRadarPage = lazy(() => import('./pages/CalendarRadarPage.jsx'));
 const DynamicSubjectPage = lazy(() => import('./pages/DynamicSubjectPage.jsx'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage.jsx'));
 const SolutionWebPage = lazy(() => import('./pages/SolutionWebPage.jsx'));
+const SubjectBibliotecaPage = lazy(() => import('./pages/SubjectBibliotecaPage.jsx'));
 const LoginPage = lazy(() => import('./pages/LoginPage.jsx'));
 import Header from './components/layout/Header.jsx';
 import GlobalToDo from './components/layout/GlobalToDo.jsx';
@@ -128,6 +129,8 @@ function AppContent() {
           {getSepeAndMiscRoutes()}
 
           {/* Rutas semánticas dinámicas para cualquier grupo/asignatura */}
+          <Route path="/ioc/:subjectSlug/biblioteca" element={<SubjectBibliotecaPage />} />
+          <Route path="/:groupSlug/:subjectSlug/biblioteca" element={<SubjectBibliotecaPage />} />
           <Route path="/:groupSlug/:subjectSlug" element={<DynamicSubjectPage />} />
 
           {/* 404 Catch-All */}
