@@ -28,6 +28,10 @@ export default function EacCard({
     : null;
   const downloadHref = uploadedSolutionUrl || matchedEac?.solutionUrl || matchedEac?.enunciatUrl || null;
   const downloadIsSolution = Boolean(uploadedSolutionUrl || matchedEac?.solutionUrl);
+  const reviewUpload = taskUploads[0] || solutionUploads[0] || null;
+  const reviewUrl = reviewUpload
+    ? `/api/uploads/${subjectId}/${reviewUpload.storedName}?inline=true`
+    : null;
 
   const handleUpload = async (file, targetFolder, uploadKey) => {
     if (!file) return;
@@ -198,6 +202,24 @@ export default function EacCard({
             }}
           >
             ✅ Ver Solución Oficial
+          </a>
+        )}
+
+        {reviewUrl && (
+          <a
+            href={reviewUrl}
+            target="_blank"
+            rel="noreferrer"
+            title={taskUploads.length > 0 ? `Revisar mi entrega: ${reviewUpload.originalName}` : `Revisar solución: ${reviewUpload.originalName}`}
+            style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem',
+              width: '100%', boxSizing: 'border-box', textAlign: 'center',
+              padding: '0.48rem 0.65rem', borderRadius: '8px',
+              border: '1px solid rgba(59, 130, 246, 0.35)', background: 'rgba(59, 130, 246, 0.08)',
+              color: '#2563eb', fontWeight: 700, fontSize: '0.82rem', textDecoration: 'none'
+            }}
+          >
+            👁️ Revisar {taskUploads.length > 0 ? 'mi EAC' : 'solución'}
           </a>
         )}
 

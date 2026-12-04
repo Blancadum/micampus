@@ -429,11 +429,14 @@ public class CampusController {
         MediaType mediaType = MediaType.APPLICATION_OCTET_STREAM;
         if (inline) {
             String lower = storedName.toLowerCase();
-            if (lower.endsWith(".png")) mediaType = MediaType.IMAGE_PNG;
+            if (lower.endsWith(".pdf")) mediaType = MediaType.APPLICATION_PDF;
+            else if (lower.endsWith(".png")) mediaType = MediaType.IMAGE_PNG;
             else if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) mediaType = MediaType.IMAGE_JPEG;
             else if (lower.endsWith(".gif")) mediaType = MediaType.IMAGE_GIF;
             else if (lower.endsWith(".webp")) mediaType = MediaType.parseMediaType("image/webp");
             else if (lower.endsWith(".svg")) mediaType = MediaType.parseMediaType("image/svg+xml");
+            else if (lower.endsWith(".txt") || lower.endsWith(".md")) mediaType = MediaType.TEXT_PLAIN;
+            else if (lower.endsWith(".html") || lower.endsWith(".htm")) mediaType = MediaType.TEXT_HTML;
         }
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, disposition + "; filename=\"" + storedName + "\"")
