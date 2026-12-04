@@ -832,6 +832,10 @@ public class AiAssistantService {
     }
 
     private String callGemini(String apiKey, String preferredModel, IntensityProfile intensity, String prompt) throws IOException, InterruptedException {
+        return callGeminiWithParts(apiKey, preferredModel, intensity, List.of(Map.of("text", prompt)));
+    }
+
+    private String callGeminiWithParts(String apiKey, String preferredModel, IntensityProfile intensity, List<Map<String, Object>> parts) throws IOException, InterruptedException {
         java.util.LinkedHashSet<String> candidates = new java.util.LinkedHashSet<>();
         if (!isBlank(preferredModel)) candidates.add(preferredModel.trim());
         candidates.add("gemini-flash-lite-latest");
@@ -842,7 +846,7 @@ public class AiAssistantService {
         candidates.add("gemini-3.1-pro-preview");
 
         Object payload = Map.of(
-                "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt)))),
+                "contents", List.of(Map.of("parts", parts)),
                 "generationConfig", Map.of(
                         "temperature", intensity.temperature(),
                         "maxOutputTokens", intensity.maxTokens()
@@ -853,7 +857,7 @@ public class AiAssistantService {
             try {
                 JsonNode root = sendJson("POST",
                         "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + apiKey,
-                        Map.of(), payload, 45);
+                        Map.of(), payload, 60);
                 return root.path("candidates").path(0).path("content").path("parts").path(0).path("text").asText("");
             } catch (IOException ex) {
                 lastError = ex;
@@ -869,6 +873,55 @@ public class AiAssistantService {
             }
         }
         throw lastError != null ? lastError : new IOException("No se pudo conectar con Gemini.");
+    }
+
+    public String generateWebSolutionFromPdf(String ownerId, String title, byte[] pdfBytes) throws IOException, InterruptedException {
+        if (pdfBytes == null || pdfBytes.length == 0) {
+            throw new IllegalArgumentException("El archivo PDF está vacío.");
+        }
+        String extracted = "";
+        List<Map<String, Object>> imageParts = new java.util.ArrayList<>();
+        try (org.apache.pdfbox.pdmodel.PDDocument doc = org.apache.pdfbox.Loader.loadPDF(pdfBytes)) {
+            org.apache.pdfbox.text.PDFTextStripper stripper = new org.apache.pdfbox.text.PDFTextStripper();
+            extracted = stripper.getText(doc);
+            if (extracted == null || extracted.trim().length() < 80) {
+                org.apache.pdfbox.rendering.PDFRenderer renderer = new org.apache.pdfbox.rendering.PDFRenderer(doc);
+                int maxPages = Math.min(doc.getNumberOfPages(), 12);
+                for (int i = 0; i < maxPages; i++) {
+                    java.awt.image.BufferedImage bi = renderer.renderImageWithDPI(i, 130);
+                    java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+                    javax.imageio.ImageIO.write(bi, "jpg", baos);
+                    imageParts.add(Map.of("inlineData", Map.of(
+                            "mimeType", "image/jpeg",
+                            "data", java.util.Base64.getEncoder().encodeToString(baos.toByteArray())
+                    )));
+                }
+            }
+        }
+
+        String instruction = """
+                Convierte esta solución oficial/cuestionario (%s) en un documento Markdown web limpio, ordenado y legible en español.
+                Reglas:
+                - Mantén TODAS las preguntas, apartados y respuestas con fidelidad.
+                - Marca claramente la respuesta correcta con `✅` y añade una breve explicación si aparece o si ayuda a entenderla.
+                - Usa encabezados `##` / `###`, listas limpias y negritas; corrige erratas obvias de traducción automática (como "do." por "c.").
+                - No inventes preguntas que no estén en el documento.
+                """.formatted(title != null ? title : "Solución");
+
+        if (extracted != null && extracted.trim().length() >= 80) {
+            String snippet = extracted.length() > 28_000 ? extracted.substring(0, 28_000) : extracted;
+            return transformWithConfiguredAiForOwner(ownerId, "raw", instruction + "\n\nCONTENIDO DEL PDF:\n" + snippet);
+        }
+
+        CampusConfig cfg = store.read(db -> resolveAiConfig(db, ownerId));
+        String geminiKey = cfg != null ? cfg.getGeminiApiKey() : "";
+        if (isBlank(geminiKey)) {
+            throw new IllegalStateException("Este PDF es de imágenes/capturas. Conecta una clave de Gemini en Ajustes para transcribirlo a versión web.");
+        }
+        List<Map<String, Object>> parts = new java.util.ArrayList<>();
+        parts.add(Map.of("text", instruction));
+        parts.addAll(imageParts);
+        return callGeminiWithParts(geminiKey, cfg.getAiModel(), new IntensityProfile(0.25, 4096, "solution-web"), parts);
     }
 
     private String callOllama(String baseUrl, String model, IntensityProfile intensity, String prompt) throws IOException, InterruptedException {

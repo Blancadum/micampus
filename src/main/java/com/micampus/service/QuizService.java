@@ -98,7 +98,44 @@ public class QuizService {
                 subject.getTitle() + " " + resolvedUnit + " " + (mode != null ? mode : ""),
                 11_000
         );
+        String codeOrName = (subject.getCode() != null && !subject.getCode().isBlank())
+                ? subject.getCode().toUpperCase(Locale.ROOT)
+                : subject.getTitle();
+        String shortUnit = (unitQuery != null && !unitQuery.isBlank()) ? " " + unitQuery.trim().toUpperCase(Locale.ROOT) : "";
+        String customTitle = "Quiz " + codeOrName + shortUnit + " · " + LocalDateTime.now().format(TITLE_TIME_FMT);
+        return createAndSaveQuizFromExcerpt(subject, resolvedUnit, customTitle, excerpt, count, source, mode, ownerId);
+    }
 
+    public GeneratedQuiz generateAndSaveQuizFromText(
+            String subjectId,
+            String title,
+            String contentText,
+            int requestedCount,
+            String ownerId
+    ) throws IOException, InterruptedException {
+        Subject subject = resolveSubject(subjectId);
+        if (subject == null) {
+            throw new IllegalArgumentException("Asignatura no encontrada.");
+        }
+        if (contentText == null || contentText.isBlank()) {
+            throw new IllegalArgumentException("No hay texto disponible para generar el cuestionario.");
+        }
+        int count = Math.max(1, Math.min(requestedCount > 0 ? requestedCount : 6, 12));
+        String excerpt = contentText.length() > 14_000 ? contentText.substring(0, 14_000) : contentText;
+        String cleanTitle = (title != null && !title.isBlank()) ? title.trim() : "Quiz Solución";
+        return createAndSaveQuizFromExcerpt(subject, cleanTitle, cleanTitle, excerpt, count, "solution-web", "repaso", ownerId);
+    }
+
+    private GeneratedQuiz createAndSaveQuizFromExcerpt(
+            Subject subject,
+            String resolvedUnit,
+            String quizTitle,
+            String excerpt,
+            int count,
+            String source,
+            String mode,
+            String ownerId
+    ) throws IOException, InterruptedException {
         String modeHint = switch ((mode != null ? mode : "").trim().toLowerCase(Locale.ROOT)) {
             case "examen", "dificil" -> "Enfoque de EXAMEN TÉCNICO exigente: preguntas de configuración, comandos exactos y casos límite.";
             case "practico", "casos" -> "Enfoque de CASOS PRÁCTICOS reales: escenarios de despliegue, errores frecuentes y resolución.";
@@ -106,7 +143,7 @@ public class QuizService {
         };
 
         String prompt = """
-                Eres profesor de "%s" (%s). A partir del siguiente temario, genera exactamente %d preguntas tipo test
+                Eres profesor de "%s" (%s). A partir del siguiente contenido, genera exactamente %d preguntas tipo test
                 prácticas y variadas en español. %s
                 Devuelve ÚNICAMENTE un array JSON válido (sin texto ni markdown alrededor) con este formato:
                 [
@@ -118,28 +155,25 @@ public class QuizService {
                   }
                 ]
 
-                TEMARIO:
+                CONTENIDO:
                 %s
                 """.formatted(subject.getTitle(), resolvedUnit, count, modeHint, excerpt);
 
-        String raw = aiAssistantService.transformWithConfiguredAi("chat", prompt);
+        String raw = (ownerId != null && !ownerId.isBlank())
+                ? aiAssistantService.transformWithConfiguredAiForOwner(ownerId, "raw", prompt)
+                : aiAssistantService.transformWithConfiguredAi("chat", prompt);
         List<GeneratedQuiz.QuestionItem> items = parseQuestionsJson(raw);
         if (items.isEmpty()) {
             throw new IOException("La IA no devolvió preguntas en formato JSON válido.");
         }
 
         LocalDateTime now = LocalDateTime.now();
-        String codeOrName = (subject.getCode() != null && !subject.getCode().isBlank())
-                ? subject.getCode().toUpperCase(Locale.ROOT)
-                : subject.getTitle();
-        String shortUnit = (unitQuery != null && !unitQuery.isBlank()) ? " " + unitQuery.trim().toUpperCase(Locale.ROOT) : "";
-
         GeneratedQuiz quiz = new GeneratedQuiz();
         quiz.setId(UUID.randomUUID().toString().substring(0, 8));
         quiz.setSubjectId(subject.getId());
         quiz.setOwnerId(ownerId != null && !ownerId.isBlank() ? ownerId : subject.getOwnerId());
         quiz.setUnit(resolvedUnit);
-        quiz.setTitle("Quiz " + codeOrName + shortUnit + " · " + now.format(TITLE_TIME_FMT));
+        quiz.setTitle(quizTitle);
         quiz.setSource((source == null || source.isBlank()) ? "web" : source.trim().toLowerCase(Locale.ROOT));
         quiz.setCreatedAt(now.withNano(0).toString());
         quiz.setQuestions(items);

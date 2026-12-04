@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { getAcWeightLabel } from '../../utils/eacMatcher';
+import SolutionWebModal from './SolutionWebModal.jsx';
 
 /**
  * Tarjeta individual de una actividad/EAC con estado (% AC), fechas,
@@ -17,6 +18,7 @@ export default function EacCard({
   onOpenTutorial,
   onReload,
 }) {
+  const [showSolutionWeb, setShowSolutionWeb] = useState(false);
   const isDone = task.status === 'done';
   const toFolderSlug = (s) => (s || '')
     .toLowerCase()
@@ -247,22 +249,21 @@ export default function EacCard({
               </a>
             )}
             {mySolutionUrl && (
-              <a
-                href={mySolutionUrl}
-                target="_blank"
-                rel="noreferrer"
-                title={`Ver solución subida: ${solutionUploads[0].originalName}`}
+              <button
+                type="button"
+                onClick={() => setShowSolutionWeb(true)}
+                title={`Abrir solución en versión web + IA (${solutionUploads[0].originalName})`}
                 style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem',
                   width: '100%', boxSizing: 'border-box', textAlign: 'center',
                   padding: '0.48rem 0.55rem', borderRadius: '8px',
                   border: '1px solid rgba(139, 92, 246, 0.35)', background: 'rgba(139, 92, 246, 0.08)',
-                  color: '#6d28d9', fontWeight: 700, fontSize: '0.8rem', textDecoration: 'none',
+                  color: '#6d28d9', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer',
                   whiteSpace: 'nowrap'
                 }}
               >
-                👁️ Ver solución
-              </a>
+                ✨ Ver solución web
+              </button>
             )}
           </div>
         )}
@@ -342,6 +343,15 @@ export default function EacCard({
           {isDone ? 'Reabrir como pendiente' : '✅ Marcar como entregada'}
         </button>
       </div>
+
+      <SolutionWebModal
+        open={showSolutionWeb}
+        onClose={() => setShowSolutionWeb(false)}
+        subjectId={subjectId}
+        taskTitle={(task.title || '').replace(/\s*\([^)]*%\s*AC\)/gi, '').trim()}
+        upload={solutionUploads[0] || null}
+        onQuizCreated={onReload}
+      />
     </article>
   );
 }

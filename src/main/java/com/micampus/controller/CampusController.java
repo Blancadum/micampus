@@ -15,6 +15,7 @@ import com.micampus.service.AuthService;
 import com.micampus.service.BackupService;
 import com.micampus.service.NoteImporterService;
 import com.micampus.service.PdfExportService;
+import com.micampus.service.QuizService;
 import com.micampus.service.SearchIndexService;
 import com.micampus.service.TelegramBotService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -46,12 +47,14 @@ public class CampusController {
     private final PdfExportService pdfExportService;
     private final AuthService authService;
     private final AiAssistantService aiAssistantService;
+    private final QuizService quizService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public CampusController(CampusStore store, SearchIndexService searchService,
                             BackupService backupService, NoteImporterService noteImporterService,
                             TelegramBotService telegramBotService, PdfExportService pdfExportService,
-                            AuthService authService, AiAssistantService aiAssistantService) {
+                            AuthService authService, AiAssistantService aiAssistantService,
+                            QuizService quizService) {
         this.store = store;
         this.searchService = searchService;
         this.backupService = backupService;
@@ -60,6 +63,7 @@ public class CampusController {
         this.pdfExportService = pdfExportService;
         this.authService = authService;
         this.aiAssistantService = aiAssistantService;
+        this.quizService = quizService;
     }
 
     private CampusConfig resolveUserConfig(CampusDatabase db, String ownerId) {
@@ -447,7 +451,120 @@ public class CampusController {
     @DeleteMapping("/uploads/{id}")
     public ResponseEntity<Void> deleteUpload(@PathVariable String id) {
         store.write(db -> db.getUploads().removeIf(u -> u.getId().equals(id)));
+        try {
+            Files.deleteIfExists(store.getUploadsDir().resolve("_web-solutions").resolve("web-sol-" + id + ".md"));
+        } catch (IOException ignored) {
+        }
         return ResponseEntity.noContent().build();
+    }
+
+    private String loadOrGenerateWebSolution(String ownerId, String subjectId, UploadedFile upload, boolean refresh)
+            throws IOException, InterruptedException {
+        Path cacheDir = store.getUploadsDir().resolve("_web-solutions");
+        Files.createDirectories(cacheDir);
+        Path cacheFile = cacheDir.resolve("web-sol-" + upload.getId() + ".md");
+        if (!refresh && Files.exists(cacheFile)) {
+            String cached = Files.readString(cacheFile);
+            if (!cached.isBlank()) return cached;
+        }
+        Resource resource = backupService.loadUploadedFile(subjectId, upload.getStoredName());
+        byte[] bytes = resource.getInputStream().readAllBytes();
+        String markdown = aiAssistantService.generateWebSolutionFromPdf(ownerId, upload.getOriginalName(), bytes);
+        if (markdown != null && !markdown.isBlank()) {
+            Files.writeString(cacheFile, markdown);
+        }
+        return markdown;
+    }
+
+    private UploadedFile findOwnedUpload(String ownerId, String subjectId, String uploadId) {
+        return store.read(db -> db.getUploads().stream()
+                .filter(u -> u.getId().equals(uploadId) && subjectId.equals(u.getSubjectId()))
+                .filter(u -> authService.matchesOwner(u.getOwnerId(), ownerId))
+                .findFirst()
+                .orElse(null));
+    }
+
+    @PostMapping("/uploads/{subjectId}/{uploadId}/web-solution")
+    public ResponseEntity<?> getOrGenerateWebSolution(
+            @PathVariable String subjectId,
+            @PathVariable String uploadId,
+            @RequestParam(value = "refresh", defaultValue = "false") boolean refresh,
+            HttpServletRequest request) {
+        String ownerId = authService.resolveRequestOwnerId(request);
+        UploadedFile upload = findOwnedUpload(ownerId, subjectId, uploadId);
+        if (upload == null) {
+            return ResponseEntity.status(404).body(Map.of("error", "Archivo no encontrado."));
+        }
+        try {
+            String markdown = loadOrGenerateWebSolution(ownerId, subjectId, upload, refresh);
+            return ResponseEntity.ok(Map.of(
+                    "uploadId", upload.getId(),
+                    "title", upload.getOriginalName(),
+                    "markdown", markdown != null ? markdown : ""
+            ));
+        } catch (Exception e) {
+            return ResponseEntity.status(400).body(Map.of("error", e.getMessage() != null ? e.getMessage() : "No se pudo generar la solución web."));
+        }
+    }
+
+    @PostMapping("/uploads/{subjectId}/{uploadId}/to-quiz")
+    public ResponseEntity<?> convertUploadToQuiz(
+            @PathVariable String subjectId,
+            @PathVariable String uploadId,
+            @RequestBody(required = false) Map<String, Object> body,
+            HttpServletRequest request) {
+        String ownerId = authService.resolveRequestOwnerId(request);
+        UploadedFile upload = findOwnedUpload(ownerId, subjectId, uploadId);
+        if (upload == null) {
+            return ResponseEntity.status(404).body(Map.of("error", "Archivo no encontrado."));
+        }
+        try {
+            String markdown = loadOrGenerateWebSolution(ownerId, subjectId, upload, false);
+            String title = body != null && body.get("title") != null
+                    ? String.valueOf(body.get("title"))
+                    : ("Quiz · " + upload.getOriginalName());
+            int count = 6;
+            if (body != null && body.get("count") instanceof Number n) {
+                count = n.intValue();
+            }
+            return ResponseEntity.ok(quizService.generateAndSaveQuizFromText(subjectId, title, markdown, count, ownerId));
+        } catch (Exception e) {
+            return ResponseEntity.status(400).body(Map.of("error", e.getMessage() != null ? e.getMessage() : "No se pudo crear el cuestionario."));
+        }
+    }
+
+    @PostMapping("/uploads/{subjectId}/{uploadId}/ask")
+    public ResponseEntity<?> askAboutUpload(
+            @PathVariable String subjectId,
+            @PathVariable String uploadId,
+            @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        String ownerId = authService.resolveRequestOwnerId(request);
+        UploadedFile upload = findOwnedUpload(ownerId, subjectId, uploadId);
+        if (upload == null) {
+            return ResponseEntity.status(404).body(Map.of("error", "Archivo no encontrado."));
+        }
+        String question = body != null && body.get("question") != null ? String.valueOf(body.get("question")).trim() : "";
+        if (question.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Escribe una pregunta."));
+        }
+        try {
+            String markdown = loadOrGenerateWebSolution(ownerId, subjectId, upload, false);
+            String snippet = markdown.length() > 18_000 ? markdown.substring(0, 18_000) : markdown;
+            String prompt = """
+                    Trabajas sobre esta solución/documento de estudio (%s) convertida a web:
+                    %s
+
+                    PETICIÓN DEL ESTUDIANTE:
+                    %s
+
+                    Responde en español, en Markdown claro y directo.
+                    """.formatted(upload.getOriginalName(), snippet, question);
+            String answer = aiAssistantService.transformWithConfiguredAiForOwner(ownerId, "raw", prompt);
+            return ResponseEntity.ok(Map.of("answer", answer));
+        } catch (Exception e) {
+            return ResponseEntity.status(400).body(Map.of("error", e.getMessage() != null ? e.getMessage() : "Error al consultar la IA."));
+        }
     }
 
     // --- HEALTH CHECK (Cloud / Keep-alive) ---
