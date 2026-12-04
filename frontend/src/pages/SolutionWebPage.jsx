@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -23,6 +23,8 @@ export default function SolutionWebPage() {
   const [question, setQuestion] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
   const [aiAnswer, setAiAnswer] = useState('');
+  const [showAiAnswer, setShowAiAnswer] = useState(false);
+  const aiResultRef = useRef(null);
 
   const parseJsonSafe = async (res) => {
     const raw = await res.text();
@@ -99,6 +101,8 @@ export default function SolutionWebPage() {
     if (!q) return;
     setAiBusy(true);
     setError('');
+    setShowAiAnswer(false);
+    setAiAnswer('');
     try {
       const res = await fetch(`/api/uploads/${subjectId}/${uploadId}/ask`, {
         method: 'POST',
@@ -340,12 +344,41 @@ export default function SolutionWebPage() {
               ⏳ Ok, procesando petición...
             </div>
           )}
-          {aiAnswer && (
+          {!aiBusy && aiAnswer && (
             <div style={{
-              padding: '1rem 1.15rem', borderRadius: '12px',
-              background: 'rgba(59, 130, 246, 0.06)', border: '1px solid rgba(59, 130, 246, 0.25)',
-              fontSize: '0.92rem', lineHeight: 1.6
+              padding: '0.75rem 1rem', borderRadius: '10px',
+              background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)',
+              color: '#065f46', fontSize: '0.88rem', fontWeight: 600,
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem'
             }}>
+              <span>✅ ¡Listo! Respuesta generada.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !showAiAnswer;
+                  setShowAiAnswer(next);
+                  if (next) {
+                    setTimeout(() => aiResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50);
+                  }
+                }}
+                style={{
+                  padding: '0.4rem 0.85rem', borderRadius: '8px', border: 'none',
+                  background: '#059669', color: '#fff', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer'
+                }}
+              >
+                {showAiAnswer ? '🔽 Ocultar resultado' : '👁️ Ver lo que ha generado'}
+              </button>
+            </div>
+          )}
+          {showAiAnswer && aiAnswer && (
+            <div
+              ref={aiResultRef}
+              style={{
+                padding: '1rem 1.15rem', borderRadius: '12px',
+                background: 'rgba(59, 130, 246, 0.06)', border: '1px solid rgba(59, 130, 246, 0.25)',
+                fontSize: '0.92rem', lineHeight: 1.6
+              }}
+            >
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{aiAnswer}</ReactMarkdown>
             </div>
           )}
