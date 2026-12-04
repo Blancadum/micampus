@@ -255,15 +255,17 @@ export default function SolutionWebPage() {
           </button>
           {storedName && (
             <a
-              href={`/api/uploads/${subjectId}/${storedName}`}
-              download={fileTitle || storedName}
+              href={`/api/uploads/${subjectId}/${storedName}?inline=true`}
+              target="_blank"
+              rel="noreferrer"
+              title="Abrir PDF original en una nueva pestaña (con opción de descargar o imprimir)"
               style={{
                 padding: '0.5rem 0.85rem', borderRadius: '10px',
                 border: '1px solid var(--border-subtle)', background: 'var(--bg-card)',
                 color: 'var(--text-title)', fontWeight: 700, fontSize: '0.84rem', textDecoration: 'none'
               }}
             >
-              📥 PDF original
+              📄 PDF original
             </a>
           )}
         </div>
