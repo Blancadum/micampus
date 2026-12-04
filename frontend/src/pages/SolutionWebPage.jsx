@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import FlashcardDeck, { parseFlashcards } from '../components/subject/FlashcardDeck.jsx';
 
 const toSlug = (s) => (s || '')
   .toLowerCase()
@@ -37,6 +38,7 @@ export default function SolutionWebPage() {
   const [aiBusy, setAiBusy] = useState(false);
   const [chatMessages, setChatMessages] = useState([]);
   const [chatOpen, setChatOpen] = useState(true);
+  const [activeStudio, setActiveStudio] = useState(null);
   const chatEndRef = useRef(null);
 
   const parseJsonSafe = async (res) => {
@@ -198,6 +200,57 @@ export default function SolutionWebPage() {
       const errMsg = `Error al consultar IA: ${e.message}`;
       setError(errMsg);
       setChatMessages((prev) => [...prev, { role: 'assistant', content: `⚠️ ${errMsg}`, isError: true }]);
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const handleGenerateStudio = async (studioType) => {
+    if (aiBusy || !subjectId || !uploadId) return;
+    const label = studioType === 'flashcards'
+      ? '🃏 Generar Flashcards interactivas'
+      : '📝 Generar Guía de estudio';
+    setChatMessages((prev) => [...prev, { role: 'user', content: label }]);
+    setAiBusy(true);
+    setError('');
+    setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50);
+    try {
+      const res = await fetch(`/api/uploads/${subjectId}/${uploadId}/studio`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: studioType }),
+      });
+      const data = await parseJsonSafe(res);
+      if (!res.ok) {
+        const errMsg = data.error || `No se pudo generar el recurso (HTTP ${res.status}).`;
+        setChatMessages((prev) => [...prev, { role: 'assistant', content: `⚠️ ${errMsg}`, isError: true }]);
+      } else {
+        const artifact = studioType === 'flashcards'
+          ? {
+              type: 'flashcards',
+              title: data.activity?.title || `Flashcards · ${taskTitle}`,
+              cards: data.cards || parseFlashcards(data.activity?.content || ''),
+            }
+          : {
+              type: 'resumen',
+              title: data.activity?.title || `Guía de estudio · ${taskTitle}`,
+              content: data.activity?.content || '',
+            };
+        setChatMessages((prev) => [
+          ...prev,
+          {
+            role: 'assistant',
+            content: studioType === 'flashcards'
+              ? `✅ **Flashcards listas** (${artifact.cards.length} tarjetas interactivas guardadas en **✨ Generadas**).`
+              : `✅ **Guía de estudio lista** (guardada en **✨ Generadas**).`,
+            studioArtifact: artifact,
+          },
+        ]);
+        setActiveStudio(artifact);
+      }
+      setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 80);
+    } catch (e) {
+      setChatMessages((prev) => [...prev, { role: 'assistant', content: `⚠️ Error: ${e.message}`, isError: true }]);
     } finally {
       setAiBusy(false);
     }
@@ -463,30 +516,66 @@ export default function SolutionWebPage() {
                 Pregúntame cualquier duda, pídeme resúmenes, flashcards o un cuestionario. Lo generado se guarda en <strong>✨ Generadas</strong>.
               </div>
             )}
-            {chatMessages.map((msg, idx) => (
-              <div
-                key={idx}
-                style={{
-                  alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
-                  maxWidth: msg.role === 'user' ? '85%' : '94%',
-                  padding: '0.6rem 0.85rem',
-                  borderRadius: msg.role === 'user' ? '14px 14px 4px 14px' : '14px 14px 14px 4px',
-                  background: msg.role === 'user'
-                    ? '#2563eb'
-                    : (msg.isError ? 'rgba(239, 68, 68, 0.1)' : 'var(--bg-card)'),
-                  color: msg.role === 'user' ? '#fff' : (msg.isError ? '#b91c1c' : 'var(--text-main)'),
-                  border: msg.role === 'user' ? 'none' : '1px solid var(--border-subtle)',
-                  fontSize: '0.85rem',
-                  lineHeight: 1.5
-                }}
-              >
-                {msg.role === 'user' ? (
-                  <div style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</div>
-                ) : (
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
-                )}
-              </div>
-            ))}
+            {chatMessages.map((msg, idx) => {
+              const detectedCards = (!msg.studioArtifact && msg.role === 'assistant')
+                ? parseFlashcards(msg.content)
+                : [];
+              return (
+                <div
+                  key={idx}
+                  style={{
+                    alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
+                    maxWidth: msg.role === 'user' ? '85%' : '94%',
+                    padding: '0.6rem 0.85rem',
+                    borderRadius: msg.role === 'user' ? '14px 14px 4px 14px' : '14px 14px 14px 4px',
+                    background: msg.role === 'user'
+                      ? '#2563eb'
+                      : (msg.isError ? 'rgba(239, 68, 68, 0.1)' : 'var(--bg-card)'),
+                    color: msg.role === 'user' ? '#fff' : (msg.isError ? '#b91c1c' : 'var(--text-main)'),
+                    border: msg.role === 'user' ? 'none' : '1px solid var(--border-subtle)',
+                    fontSize: '0.85rem',
+                    lineHeight: 1.5
+                  }}
+                >
+                  {msg.role === 'user' ? (
+                    <div style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</div>
+                  ) : (
+                    <>
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
+                      {msg.studioArtifact && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveStudio(msg.studioArtifact)}
+                          style={{
+                            marginTop: '0.45rem', width: '100%', padding: '0.5rem 0.75rem',
+                            borderRadius: '10px', border: 'none',
+                            background: msg.studioArtifact.type === 'flashcards' ? '#7c3aed' : '#059669',
+                            color: '#fff', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer'
+                          }}
+                        >
+                          {msg.studioArtifact.type === 'flashcards'
+                            ? `🃏 Abrir Flashcards (${msg.studioArtifact.cards?.length || 0})`
+                            : '📝 Abrir Guía de estudio'}
+                        </button>
+                      )}
+                      {detectedCards.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveStudio({ type: 'flashcards', title: `Flashcards · ${taskTitle}`, cards: detectedCards })}
+                          style={{
+                            marginTop: '0.45rem', width: '100%', padding: '0.45rem 0.75rem',
+                            borderRadius: '10px', border: 'none',
+                            background: '#7c3aed', color: '#fff', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer'
+                          }}
+                        >
+                          🃏 Abrir como Flashcards interactivas ({detectedCards.length})
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              );
+            })}
             {aiBusy && (
               <div style={{
                 alignSelf: 'flex-start',
@@ -501,25 +590,42 @@ export default function SolutionWebPage() {
           </div>
 
           <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-            {[
-              { label: '✨ Resumir', prompt: 'Resúmeme los conceptos clave y errores típicos de esta solución.' },
-              { label: '🃏 Flashcards', prompt: 'Convierte esto en tarjetas de estudio (flashcards) pregunta/respuesta.' },
-              { label: '🎯 5 trampa', prompt: 'Crea 5 preguntas trampa de repaso basadas en esto.' },
-            ].map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                disabled={aiBusy}
-                onClick={() => handleAsk(preset.prompt)}
-                style={{
-                  padding: '0.28rem 0.65rem', borderRadius: '999px',
-                  border: '1px solid var(--border-subtle)', background: 'var(--bg-subtle)',
-                  color: 'var(--text-title)', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer'
-                }}
-              >
-                {preset.label}
-              </button>
-            ))}
+            <button
+              type="button"
+              disabled={aiBusy}
+              onClick={() => handleGenerateStudio('resumen')}
+              style={{
+                padding: '0.28rem 0.65rem', borderRadius: '999px',
+                border: '1px solid rgba(5, 150, 105, 0.35)', background: 'rgba(5, 150, 105, 0.1)',
+                color: '#047857', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer'
+              }}
+            >
+              📝 Guía de estudio
+            </button>
+            <button
+              type="button"
+              disabled={aiBusy}
+              onClick={() => handleGenerateStudio('flashcards')}
+              style={{
+                padding: '0.28rem 0.65rem', borderRadius: '999px',
+                border: '1px solid rgba(124, 58, 237, 0.35)', background: 'rgba(124, 58, 237, 0.1)',
+                color: '#6d28d9', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer'
+              }}
+            >
+              🃏 Flashcards
+            </button>
+            <button
+              type="button"
+              disabled={aiBusy}
+              onClick={() => handleAsk('Crea 5 preguntas trampa de repaso basadas en esto.')}
+              style={{
+                padding: '0.28rem 0.65rem', borderRadius: '999px',
+                border: '1px solid var(--border-subtle)', background: 'var(--bg-subtle)',
+                color: 'var(--text-title)', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer'
+              }}
+            >
+              🎯 5 trampa
+            </button>
           </div>
 
           <form onSubmit={(e) => { e.preventDefault(); handleAsk(); }} style={{ display: 'flex', gap: '0.45rem' }}>
@@ -547,6 +653,52 @@ export default function SolutionWebPage() {
             </button>
           </form>
         </aside>
+      )}
+
+      {activeStudio && (
+        <div
+          onClick={() => setActiveStudio(null)}
+          style={{
+            position: 'fixed', inset: 0, zIndex: 1350,
+            background: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(3px)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem'
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: 'min(760px, 100%)', maxHeight: '88vh', overflowY: 'auto',
+              background: 'var(--bg-card)', border: '1px solid var(--border-subtle)',
+              borderRadius: '18px', padding: '1.35rem 1.5rem',
+              boxShadow: '0 24px 60px rgba(0,0,0,0.28)',
+              display: 'flex', flexDirection: 'column', gap: '1rem'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+              <h3 style={{ margin: 0, fontSize: '1.1rem', color: 'var(--text-title)' }}>
+                {activeStudio.type === 'flashcards' ? '🃏' : '📝'} {activeStudio.title}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setActiveStudio(null)}
+                style={{
+                  padding: '0.35rem 0.7rem', borderRadius: '8px',
+                  border: '1px solid var(--border-subtle)', background: 'var(--bg-subtle)',
+                  color: 'var(--text-title)', fontWeight: 700, cursor: 'pointer'
+                }}
+              >
+                ✕
+              </button>
+            </div>
+            {activeStudio.type === 'flashcards' ? (
+              <FlashcardDeck cards={activeStudio.cards || []} title={activeStudio.title} />
+            ) : (
+              <div style={{ fontSize: '0.94rem', lineHeight: 1.68, color: 'var(--text-main)' }}>
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>{activeStudio.content || ''}</ReactMarkdown>
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </main>
   );

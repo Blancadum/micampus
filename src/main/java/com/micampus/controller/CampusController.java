@@ -613,6 +613,91 @@ public class CampusController {
         return activity;
     }
 
+    @PostMapping("/uploads/{subjectId}/{uploadId}/studio")
+    public ResponseEntity<?> generateStudioArtifact(
+            @PathVariable String subjectId,
+            @PathVariable String uploadId,
+            @RequestBody(required = false) Map<String, Object> body,
+            HttpServletRequest request) {
+        String ownerId = authService.resolveRequestOwnerId(request);
+        UploadedFile upload = findOwnedUpload(ownerId, subjectId, uploadId);
+        if (upload == null) {
+            return ResponseEntity.status(404).body(Map.of("error", "Archivo no encontrado."));
+        }
+        String type = body != null && body.get("type") != null
+                ? String.valueOf(body.get("type")).trim().toLowerCase(Locale.ROOT)
+                : "flashcards";
+        try {
+            String markdown = loadOrGenerateWebSolution(ownerId, subjectId, upload, false);
+            String snippet = markdown.length() > 18_000 ? markdown.substring(0, 18_000) : markdown;
+
+            if ("flashcards".equals(type)) {
+                String prompt = """
+                        Eres un tutor experto estilo NotebookLM. A partir de esta solución/documento (%s), genera entre 10 y 15 tarjetas de estudio (flashcards) en español cubriendo los conceptos y preguntas clave.
+                        Devuelve ÚNICAMENTE un array JSON válido (sin texto ni bloques markdown alrededor) con este formato exacto:
+                        [
+                          {
+                            "front": "Pregunta o concepto claro en el anverso",
+                            "back": "Respuesta precisa y fácil de recordar en el reverso"
+                          }
+                        ]
+
+                        CONTENIDO:
+                        %s
+                        """.formatted(upload.getOriginalName(), snippet);
+                String raw = aiAssistantService.transformWithConfiguredAiForOwner(ownerId, "raw", prompt);
+                int start = raw.indexOf('[');
+                int end = raw.lastIndexOf(']');
+                if (start < 0 || end <= start) {
+                    throw new IOException("La IA no devolvió tarjetas en formato JSON válido.");
+                }
+                String jsonPart = raw.substring(start, end + 1);
+                List<Map<String, Object>> cards = objectMapper.readValue(jsonPart, new TypeReference<>() {});
+                if (cards.isEmpty()) {
+                    throw new IOException("No se generaron tarjetas de estudio.");
+                }
+                GeneratedActivity activity = new GeneratedActivity();
+                activity.setId(UUID.randomUUID().toString().substring(0, 8));
+                activity.setSubjectId(subjectId);
+                activity.setOwnerId(ownerId);
+                activity.setUploadId(upload.getId());
+                activity.setType("flashcards");
+                activity.setTitle("Flashcards · " + upload.getOriginalName());
+                activity.setPrompt("Generar flashcards interactivas");
+                activity.setContent(jsonPart);
+                activity.setCreatedAt(java.time.LocalDateTime.now().withNano(0).toString());
+                store.write(db -> db.getGeneratedActivities().add(0, activity));
+                return ResponseEntity.ok(Map.of("activity", activity, "cards", cards));
+            } else {
+                String prompt = """
+                        Eres un tutor experto estilo NotebookLM. A partir de esta solución/documento (%s), crea una Guía de Estudio estructurada en español en Markdown claro con:
+                        1. **Resumen ejecutivo** (3-5 puntos clave).
+                        2. **Conceptos esenciales y definiciones**.
+                        3. **Errores típicos a evitar en el examen**.
+                        4. **3 preguntas rápidas de autoevaluación** con su respuesta breve.
+
+                        CONTENIDO:
+                        %s
+                        """.formatted(upload.getOriginalName(), snippet);
+                String content = aiAssistantService.transformWithConfiguredAiForOwner(ownerId, "raw", prompt);
+                GeneratedActivity activity = new GeneratedActivity();
+                activity.setId(UUID.randomUUID().toString().substring(0, 8));
+                activity.setSubjectId(subjectId);
+                activity.setOwnerId(ownerId);
+                activity.setUploadId(upload.getId());
+                activity.setType("resumen");
+                activity.setTitle("Guía de estudio · " + upload.getOriginalName());
+                activity.setPrompt("Generar guía de estudio estilo NotebookLM");
+                activity.setContent(content);
+                activity.setCreatedAt(java.time.LocalDateTime.now().withNano(0).toString());
+                store.write(db -> db.getGeneratedActivities().add(0, activity));
+                return ResponseEntity.ok(Map.of("activity", activity));
+            }
+        } catch (Exception e) {
+            return ResponseEntity.status(400).body(Map.of("error", e.getMessage() != null ? e.getMessage() : "No se pudo generar el recurso de estudio."));
+        }
+    }
+
     @DeleteMapping("/generated-activities/{id}")
     public ResponseEntity<?> deleteGeneratedActivity(@PathVariable String id, HttpServletRequest request) {
         String ownerId = authService.resolveRequestOwnerId(request);
