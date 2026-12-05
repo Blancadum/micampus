@@ -55,7 +55,11 @@ export default function LessonSidebarTopicItem({
         }}
       >
         <span>
-          {(!topic.isOverview && topic.topicNum && !topic.topicNum.endsWith('.0')) ? `${topic.topicNum} - ` : ''}{topic.title}
+          {(() => {
+            if (topic.isOverview || !topic.topicNum || String(topic.topicNum).endsWith('.0')) return '';
+            const num = String(topic.topicNum).trim();
+            return num.endsWith('.') ? `${num} ` : `${num}. `;
+          })()}{topic.title}
         </span>
         {isTopicEac && (
           <span style={{ fontSize: '0.65rem', fontWeight: 800, padding: '0.1rem 0.35rem', borderRadius: '4px', background: 'rgba(236, 72, 153, 0.2)', color: '#ec4899', flexShrink: 0 }}>

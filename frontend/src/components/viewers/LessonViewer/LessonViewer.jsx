@@ -209,6 +209,7 @@ export default function LessonViewer({
           title={title}
           themeColor={themeColor}
           onSelectTopic={handleSelectTopic}
+          topics={topics}
         />
 
         {/* Chat interactivo del Profe Tutor para el examen SEPE PHP (Carga diferida) */}

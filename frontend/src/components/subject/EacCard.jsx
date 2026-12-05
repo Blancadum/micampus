@@ -28,10 +28,13 @@ export default function EacCard({
     .replace(/^-+|-+$/g, '');
   const folderKey = matchedEac?.id ? matchedEac.id.toUpperCase() : (task.title || 'entregas').slice(0, 32);
   const solutionFolderKey = `${folderKey}-solucion`;
+  const enunciadoFolderKey = `${folderKey}-enunciado`;
   const folderSlug = toFolderSlug(folderKey);
   const solutionSlug = toFolderSlug(solutionFolderKey);
+  const enunciadoSlug = toFolderSlug(enunciadoFolderKey);
   const taskUploads = uploads.filter((u) => toFolderSlug(u.folder) === folderSlug);
   const solutionUploads = uploads.filter((u) => toFolderSlug(u.folder) === solutionSlug);
+  const enunciadoUploads = uploads.filter((u) => toFolderSlug(u.folder) === enunciadoSlug);
   const acWeight = getAcWeightLabel(task, matchedEac);
   const uploadedSolutionUrl = solutionUploads.length > 0
     ? `/api/uploads/${subjectId}/${solutionUploads[0].storedName}`
@@ -43,6 +46,9 @@ export default function EacCard({
     : null;
   const mySolutionUrl = solutionUploads.length > 0
     ? `/api/uploads/${subjectId}/${solutionUploads[0].storedName}?inline=true`
+    : null;
+  const myEnunciadoUrl = enunciadoUploads.length > 0
+    ? `/api/uploads/${subjectId}/${enunciadoUploads[0].storedName}?inline=true`
     : null;
 
   const handleUpload = async (file, targetFolder, uploadKey) => {
@@ -286,7 +292,7 @@ export default function EacCard({
             <input
               type="file"
               hidden
-              disabled={uploadingTaskId === task.id || uploadingTaskId === `${task.id}-sol`}
+              disabled={uploadingTaskId === task.id || uploadingTaskId === `${task.id}-sol` || uploadingTaskId === `${task.id}-enun`}
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 e.target.value = '';
@@ -327,7 +333,7 @@ export default function EacCard({
                 <input
                   type="file"
                   hidden
-                  disabled={uploadingTaskId === task.id || uploadingTaskId === `${task.id}-sol`}
+                  disabled={uploadingTaskId === task.id || uploadingTaskId === `${task.id}-sol` || uploadingTaskId === `${task.id}-enun`}
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     e.target.value = '';
@@ -349,7 +355,7 @@ export default function EacCard({
               <input
                 type="file"
                 hidden
-                disabled={uploadingTaskId === task.id || uploadingTaskId === `${task.id}-sol`}
+                disabled={uploadingTaskId === task.id || uploadingTaskId === `${task.id}-sol` || uploadingTaskId === `${task.id}-enun`}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   e.target.value = '';
@@ -360,8 +366,75 @@ export default function EacCard({
           )}
         </div>
 
-        {(taskUploads.length > 0 || solutionUploads.length > 0) && (
+        <div>
+          {enunciadoUploads.length > 0 && uploadingTaskId !== `${task.id}-enun` ? (
+            <div style={{ display: 'flex', gap: '0.25rem', width: '100%' }}>
+              <a
+                href={myEnunciadoUrl}
+                target="_blank"
+                rel="noreferrer"
+                title={`Ver enunciado subido: ${enunciadoUploads[0].originalName}`}
+                style={{
+                  flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem',
+                  boxSizing: 'border-box', textAlign: 'center',
+                  padding: '0.46rem 0.5rem', borderRadius: '8px',
+                  border: '1px solid rgba(234, 179, 8, 0.45)', background: 'rgba(234, 179, 8, 0.1)',
+                  color: '#b45309', fontWeight: 700, fontSize: '0.79rem', cursor: 'pointer',
+                  textDecoration: 'none', whiteSpace: 'nowrap'
+                }}
+              >
+                📄 Enunciado subido
+              </a>
+              <label
+                title="Reemplazar enunciado"
+                style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  padding: '0.46rem 0.55rem', borderRadius: '8px',
+                  border: '1px dashed #eab308', background: 'rgba(234, 179, 8, 0.1)',
+                  color: '#b45309', fontWeight: 700, fontSize: '0.79rem', cursor: 'pointer',
+                  flexShrink: 0
+                }}
+              >
+                🔄
+                <input
+                  type="file"
+                  hidden
+                  disabled={uploadingTaskId === task.id || uploadingTaskId === `${task.id}-sol` || uploadingTaskId === `${task.id}-enun`}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    handleUpload(file, enunciadoFolderKey, `${task.id}-enun`);
+                  }}
+                />
+              </label>
+            </div>
+          ) : (
+            <label style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem',
+              width: '100%', boxSizing: 'border-box', textAlign: 'center',
+              padding: '0.46rem 0.5rem', borderRadius: '8px',
+              border: '1px dashed #eab308', background: 'rgba(234, 179, 8, 0.08)',
+              color: '#b45309', fontWeight: 700, fontSize: '0.79rem', cursor: 'pointer',
+              whiteSpace: 'nowrap'
+            }}>
+              {uploadingTaskId === `${task.id}-enun` ? '⏳ Subiendo...' : '📄 Subir enunciado'}
+              <input
+                type="file"
+                hidden
+                disabled={uploadingTaskId === task.id || uploadingTaskId === `${task.id}-sol` || uploadingTaskId === `${task.id}-enun`}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  handleUpload(file, enunciadoFolderKey, `${task.id}-enun`);
+                }}
+              />
+            </label>
+          )}
+        </div>
+
+        {(taskUploads.length > 0 || solutionUploads.length > 0 || enunciadoUploads.length > 0) && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', marginTop: '0.15rem' }}>
+            {renderUploadList(enunciadoUploads, '📄 Enunciado:', false)}
             {renderUploadList(taskUploads, '📎 Entrega:', false)}
             {renderUploadList(solutionUploads, '✅ Solución:', true)}
           </div>

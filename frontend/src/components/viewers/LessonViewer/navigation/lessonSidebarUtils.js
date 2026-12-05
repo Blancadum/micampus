@@ -45,14 +45,15 @@ export function extractSubsections(topic) {
     const m = l.match(/^(?:###|##)\s+([0-9]+(?:\.[0-9]+)*\.?\s+.*|\bEAC\b.*)/i);
     if (m) {
       const raw = m[1].replace(/[*_#]/g, '').trim();
-      const isEac = /\beac\b|\beac\d+/i.test(raw);
+      const normalizedTitle = raw.replace(/^(\d+(?:\.\d+)*)\.?\s+/, '$1. ');
+      const isEac = /\beac\b|\beac\d+/i.test(normalizedTitle);
       const slug = raw
         .toLowerCase()
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/(^-|-$)/g, '');
-      res.push({ id: slug, slug, title: raw, isEac });
+      res.push({ id: slug, slug, title: normalizedTitle, isEac });
     }
   }
   return res;

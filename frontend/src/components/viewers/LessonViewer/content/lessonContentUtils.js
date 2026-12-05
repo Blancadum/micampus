@@ -12,7 +12,8 @@ export function getDisplayTitle(activeTopic) {
     return activeTopic.topicNum ? `${activeTopic.topicNum} · Introducción: ${cleanTema}` : `Introducción: ${cleanTema}`;
   }
   if (activeTopic.topicNum) {
-    return `${activeTopic.topicNum} · ${activeTopic.title}`;
+    const num = String(activeTopic.topicNum).trim();
+    return `${num.endsWith('.') ? num : `${num}.`} ${activeTopic.title}`;
   }
   return activeTopic.title || '';
 }
@@ -56,6 +57,9 @@ export function cleanMarkdownHeadingDuplication(contentMd, topic, isContinuous =
 
   // Integrar contenidos con nomenclatura de llamada ([!NOTE], [!TIP], etc.) como contenido natural
   cleanedMd = integrateCalloutsToContent(cleanedMd);
+
+  // Asegurar punto tras la numeración de apartados en encabezados Markdown (ej. ## 2.3 Título -> ## 2.3. Título)
+  cleanedMd = cleanedMd.replace(/^(#{2,4}\s+\d+(?:\.\d+)*)\s+/gm, '$1. ');
 
   return cleanedMd;
 }

@@ -78,7 +78,14 @@ export default function LessonSidebarSubsections({
             title={isSubEac ? 'Susceptible de examen PAF / EAC' : sub.title}
           >
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {(sub.topicNum && !sub.title.startsWith(sub.topicNum)) ? `${sub.topicNum} - ` : ''}{sub.title}
+              {(() => {
+                const normalizedSub = String(sub.title || '').replace(/^(\d+(?:\.\d+)*)\.?\s+/, '$1. ');
+                if (sub.topicNum && !normalizedSub.startsWith(String(sub.topicNum))) {
+                  const num = String(sub.topicNum).trim();
+                  return `${num.endsWith('.') ? num : `${num}.`} ${normalizedSub}`;
+                }
+                return normalizedSub;
+              })()}
             </span>
             {isSubEac && (
               <span 

@@ -121,7 +121,13 @@ export default function LessonSidebar({
                     if (moduleFirstSlug) e.currentTarget.style.color = 'var(--text-muted)';
                   }}
                 >
-                  {moduleTitle}
+                  {(() => {
+                    const unitMatch = String(moduleTitle || '').match(/^(?:Unidad|Bloque)\s+(\d+)\s*[:·-]\s*(.+)$/i);
+                    if (unitMatch) {
+                      return `${unitMatch[1]}. ${unitMatch[2]}`;
+                    }
+                    return moduleTitle;
+                  })()}
                 </button>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginLeft: '0.5rem' }}>

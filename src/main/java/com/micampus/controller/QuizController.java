@@ -38,12 +38,16 @@ public class QuizController {
         String unit = body != null ? String.valueOf(body.getOrDefault("unit", "")) : "";
         String source = body != null ? String.valueOf(body.getOrDefault("source", "web")) : "web";
         String mode = body != null ? String.valueOf(body.getOrDefault("mode", "repaso")) : "repaso";
+        String contentText = body != null && body.get("contentText") != null ? String.valueOf(body.get("contentText")) : "";
+        String customTitle = body != null && body.get("title") != null ? String.valueOf(body.get("title")) : "";
         int count = 3;
         if (body != null && body.get("count") instanceof Number n) {
             count = n.intValue();
         }
         try {
-            GeneratedQuiz generated = quizService.generateAndSaveQuiz(subjectId, unit, source, count, mode, ownerId);
+            GeneratedQuiz generated = (contentText != null && !contentText.isBlank())
+                    ? quizService.generateAndSaveQuizFromText(subjectId, customTitle, contentText, count, mode, ownerId)
+                    : quizService.generateAndSaveQuiz(subjectId, unit, source, count, mode, ownerId);
             return ResponseEntity.ok(generated);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));

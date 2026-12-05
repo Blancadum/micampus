@@ -4,6 +4,8 @@ import AsideEacsTab from '../subject-aside/AsideEacsTab.jsx';
 import AsideDevKitTab from '../subject-aside/AsideDevKitTab.jsx';
 import AsideGitTab from '../subject-aside/AsideGitTab.jsx';
 import AsideLessonsTab from '../subject-aside/AsideLessonsTab.jsx';
+import AsideAiTab from '../subject-aside/AsideAiTab.jsx';
+import AsideGlossaryTab from '../subject-aside/AsideGlossaryTab.jsx';
 
 /**
  * ============================================================================
@@ -18,9 +20,11 @@ export default function SubjectRightAside({
   gestionData,
   themeColor = '#3b82f6',
   topOffset = '76px',
-  onSelectLesson = null
+  onSelectLesson = null,
+  topics = [],
+  currentTopic = null
 }) {
-  const [activeTab, setActiveTab] = useState(null); // 'eacs' | 'devkit' | 'git' | 'lessons' | null
+  const [activeTab, setActiveTab] = useState(null); // 'eacs' | 'devkit' | 'git' | 'lessons' | 'ai' | 'glossary' | null
 
   const toggleTab = useCallback((tabName) => {
     setActiveTab(prev => (prev === tabName ? null : tabName));
@@ -93,8 +97,40 @@ export default function SubjectRightAside({
       });
     }
 
+    // Pestaña de IA (generador de PDFs y cuestionarios del temario)
+    tabList.push({
+      id: 'ai',
+      icon: '🤖',
+      title: '🤖 Tutor IA · PDF y Cuestionarios',
+      subtitle: subjectConfig.title,
+      render: () => (
+        <AsideAiTab
+          subjectConfig={subjectConfig}
+          topics={topics}
+          currentTopic={currentTopic}
+          themeColor={themeColor}
+        />
+      )
+    });
+
+    // Pestaña de Glosario de la asignatura
+    tabList.push({
+      id: 'glossary',
+      icon: '📚',
+      title: '📚 Glosario de la Asignatura',
+      subtitle: subjectConfig.title,
+      render: () => (
+        <AsideGlossaryTab
+          subjectConfig={subjectConfig}
+          topics={topics}
+          themeColor={themeColor}
+          onSelectLesson={onSelectLesson}
+        />
+      )
+    });
+
     return tabList;
-  }, [subjectConfig, gestionData, themeColor, onSelectLesson]);
+  }, [subjectConfig, gestionData, themeColor, onSelectLesson, topics, currentTopic]);
 
   if (!subjectConfig) return null;
 

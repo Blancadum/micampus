@@ -1482,7 +1482,8 @@ public class CampusController {
     public ResponseEntity<byte[]> exportSubjectPdf(
             @PathVariable String subjectId,
             @RequestParam(required = false) String unit,
-            @RequestParam(required = false) String lessonId
+            @RequestParam(required = false) String lessonId,
+            @RequestParam(value = "inline", defaultValue = "false") boolean inline
     ) throws IOException {
         CampusDatabase db = store.read(d -> d);
         Subject subject = db.getSubjects().stream()
@@ -1502,9 +1503,10 @@ public class CampusController {
         String fileName = (lessonId != null && !lessonId.isBlank())
                 ? slug + "-leccion.pdf"
                 : (unit != null && !unit.isBlank() ? slug + "-unidad.pdf" : slug + "-libro.pdf");
+        String disposition = (inline ? "inline" : "attachment") + "; filename=\"" + fileName + "\"";
 
         return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName + "\"")
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition)
                 .contentType(MediaType.APPLICATION_PDF)
                 .body(pdfBytes);
     }
@@ -1534,7 +1536,8 @@ public class CampusController {
     @GetMapping("/subjects/{subjectId}/export-glossary-pdf")
     public ResponseEntity<byte[]> exportGlossaryPdf(
             @PathVariable String subjectId,
-            @RequestParam(required = false) String unit
+            @RequestParam(required = false) String unit,
+            @RequestParam(value = "inline", defaultValue = "false") boolean inline
     ) throws IOException {
         CampusDatabase db = store.read(d -> d);
         Subject subject = db.getSubjects().stream()
@@ -1551,8 +1554,70 @@ public class CampusController {
         String slug = (subject.getCode() != null && !subject.getCode().isBlank() ? subject.getCode() : subject.getId())
                 .toLowerCase().replaceAll("[^a-z0-9-_]", "-");
         String fileName = (unit != null && !unit.isBlank()) ? slug + "-glosario-unidad.pdf" : slug + "-glosario.pdf";
+        String disposition = (inline ? "inline" : "attachment") + "; filename=\"" + fileName + "\"";
         return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName + "\"")
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition)
+                .contentType(MediaType.APPLICATION_PDF)
+                .body(pdfBytes);
+    }
+
+    @PostMapping("/subjects/{subjectId}/export-custom-pdf")
+    public ResponseEntity<byte[]> exportCustomPdf(
+            @PathVariable String subjectId,
+            @RequestBody(required = false) Map<String, Object> body
+    ) throws IOException {
+        CampusDatabase db = store.read(d -> d);
+        Subject resolved = db.getSubjects().stream()
+                .filter(s -> s.getId().equals(subjectId)
+                        || (s.getCode() != null && s.getCode().equalsIgnoreCase(subjectId))
+                        || (s.getTitle() != null && s.getTitle().equalsIgnoreCase(subjectId)))
+                .findFirst()
+                .orElse(null);
+
+        Subject subject = resolved;
+        if (subject == null) {
+            subject = new Subject();
+            subject.setId(subjectId);
+            subject.setCode(subjectId);
+            subject.setTitle(body != null && body.get("title") != null ? String.valueOf(body.get("title")) : subjectId);
+            if (body != null && body.get("color") != null) {
+                subject.setColor(String.valueOf(body.get("color")));
+            }
+        }
+
+        String mode = body != null && body.get("mode") != null ? String.valueOf(body.get("mode")).trim() : "book";
+        String unit = body != null && body.get("unit") != null ? String.valueOf(body.get("unit")).trim() : null;
+        if (unit != null && unit.isBlank()) unit = null;
+
+        List<Lesson> lessonList = new java.util.ArrayList<>();
+        if (body != null && body.get("lessons") instanceof List<?> rawLessons) {
+            for (int i = 0; i < rawLessons.size(); i++) {
+                if (rawLessons.get(i) instanceof Map<?, ?> m) {
+                    Lesson l = new Lesson();
+                    l.setId(m.get("id") != null ? String.valueOf(m.get("id")) : ("l-" + i));
+                    l.setSubjectId(subject.getId());
+                    l.setUnit(m.get("unit") != null ? String.valueOf(m.get("unit")) : "");
+                    l.setTitle(m.get("title") != null ? String.valueOf(m.get("title")) : ("Tema " + (i + 1)));
+                    l.setContent(m.get("content") != null ? String.valueOf(m.get("content")) : "");
+                    lessonList.add(l);
+                }
+            }
+        }
+        if (lessonList.isEmpty() && resolved != null) {
+            lessonList.addAll(db.getLessons().stream()
+                    .filter(l -> resolved.getId().equals(l.getSubjectId()))
+                    .toList());
+        }
+
+        byte[] pdfBytes = "glossary".equalsIgnoreCase(mode)
+                ? pdfExportService.exportGlossaryPdf(subject, unit, lessonList)
+                : pdfExportService.exportLessonsToPdf(subject, unit, null, lessonList);
+
+        String slug = (subject.getCode() != null && !subject.getCode().isBlank() ? subject.getCode() : subject.getId())
+                .toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9-_]", "-");
+        String fileName = slug + ("glossary".equalsIgnoreCase(mode) ? "-glosario.pdf" : "-temario.pdf");
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + fileName + "\"")
                 .contentType(MediaType.APPLICATION_PDF)
                 .body(pdfBytes);
     }

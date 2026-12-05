@@ -28,7 +28,8 @@ export default function LessonRightDrawersCluster({
   activeSlug,
   title,
   themeColor,
-  onSelectTopic
+  onSelectTopic,
+  topics = []
 }) {
   const {
     isTheorySpringBoot,
@@ -170,6 +171,8 @@ export default function LessonRightDrawersCluster({
             themeColor={themeColor || resolvedSubjectConfig.color}
             topOffset="126px"
             onSelectLesson={onSelectTopic}
+            topics={topics}
+            currentTopic={currentTopic}
           />
         )}
 

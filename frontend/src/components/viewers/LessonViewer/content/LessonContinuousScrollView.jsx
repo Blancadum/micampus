@@ -99,7 +99,10 @@ export default function LessonContinuousScrollView({
                     lineHeight: 1.25,
                     letterSpacing: '-0.02em'
                   }}>
-                    {topic.moduleTitle}
+                    {(() => {
+                      const unitMatch = String(topic.moduleTitle || '').match(/^(?:Unidad|Bloque)\s+(\d+)\s*[:·-]\s*(.+)$/i);
+                      return unitMatch ? `${unitMatch[1]}. ${unitMatch[2]}` : topic.moduleTitle;
+                    })()}
                   </h1>
                 </header>
               </>
@@ -164,7 +167,13 @@ export default function LessonContinuousScrollView({
                       letterSpacing: '0.2px'
                     }}
                   >
-                    {topic.topicNum && !topic.isOverview ? `${topic.topicNum}. ${topic.title}` : topic.title}
+                    {(() => {
+                      if (topic.topicNum && !topic.isOverview) {
+                        const num = String(topic.topicNum).trim();
+                        return `${num.endsWith('.') ? num : `${num}.`} ${topic.title}`;
+                      }
+                      return topic.title;
+                    })()}
                   </span>
                 </h3>
               </header>
